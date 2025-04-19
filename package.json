@@ -1,0 +1,26 @@
+{
+	"name": "chicken-jockie",
+	"version": "0.1.0",
+	"main": "bot/main.js",
+	"scripts": {
+		"start": "node bot/main.js",
+		"test": "export NODE_ENV=test && node bot/main.js",
+		"deploy": "node bot/deployCommands.js"
+	},
+	"dependencies": {
+		"@discordjs/formatters": "^0.6.0",
+		"@discordjs/opus": "^0.10.0",
+		"@discordjs/voice": "^0.18.0",
+		"config": "^3.3.12",
+		"discord.js": "^14.18.0",
+		"dotenv": "^16.5.0",
+		"ffmpeg-static": "^5.2.0",
+		"libsodium-wrappers": "^0.7.15",
+		"sodium": "^3.0.2"
+	},
+	"devDependencies": {
+		"@eslint/js": "^9.24.0",
+		"eslint": "^9.24.0",
+		"globals": "^16.0.0"
+	}
+}
