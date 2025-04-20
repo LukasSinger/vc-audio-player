@@ -5,7 +5,7 @@ const forEachCommand = require("forEachCommand");
 require("dotenv").config();
 
 const client = new Client({
-	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]
 });
 
 // Build command index
@@ -26,7 +26,7 @@ for (const file of eventFiles) {
 }
 
 if (process.env.TOKEN) {
-	client.login(process.env.TOKEN).catch(() => console.error("[ERROR] The bot was unable to connect to Discord."));
+	client.login(process.env.TOKEN).catch((err) => console.error("[ERROR] The bot was unable to connect to Discord. " + err));
 } else {
 	console.error("[ERROR] Could not find a value for TOKEN in a .env file.");
 }
