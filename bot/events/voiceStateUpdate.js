@@ -1,16 +1,14 @@
 const { Events } = require("discord.js");
-const { joinVoiceChannel, getVoiceConnection } = require("@discordjs/voice");
+const { getVoiceConnection } = require("@discordjs/voice");
+const queue = require("audioQueue");
+const joinVoice = require("joinVoice");
 
 module.exports = {
 	name: Events.VoiceStateUpdate,
 	async execute(oldState, newState) {
 		if (getVoiceConnection(newState.guild.id) == undefined) {
-			if (newState.channel?.members.size > 0) {
-				const connection = joinVoiceChannel({
-					channelId: newState.channel.id,
-					guildId: newState.channel.guild.id,
-					adapterCreator: newState.channel.guild.voiceAdapterCreator
-				});
+			if (newState.channel?.members.size > 0 && queue.size() > 0) {
+				joinVoice(newState.channel);
 			}
 		} else {
 			const connection = getVoiceConnection(newState.guild.id);
