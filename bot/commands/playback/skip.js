@@ -1,0 +1,18 @@
+const { MessageFlags, SlashCommandBuilder } = require("discord.js");
+const player = require("audioPlayer");
+
+module.exports = {
+	metadata: new SlashCommandBuilder().setName("skip").setDescription(`Skip the currently playing item.`),
+	async execute(interaction) {
+		let replyContent = `Skipped this item.`;
+		if (!player.checkPlayable()) {
+			replyContent = `Nothing to skip.`;
+		} else {
+			player.stop();
+		}
+		await interaction.reply({
+			content: replyContent,
+			flags: MessageFlags.Ephemeral
+		});
+	}
+};
