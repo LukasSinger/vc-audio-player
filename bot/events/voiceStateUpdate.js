@@ -2,13 +2,14 @@ const { Events } = require("discord.js");
 const { getVoiceConnection } = require("@discordjs/voice");
 const queue = require("audioQueue");
 const joinVoice = require("joinVoice");
+const player = require("audioPlayer");
 const config = require("config");
 
 module.exports = {
 	name: Events.VoiceStateUpdate,
 	async execute(oldState, newState) {
 		if (getVoiceConnection(newState.guild.id) == undefined) {
-			if (newState.channel?.members.size > 0 && queue.size() > 0) {
+			if (newState.channel?.members.size > 0 && (queue.size() > 0 || player.checkPlayable())) {
 				joinVoice(newState.channel);
 			}
 		} else {
