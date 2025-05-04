@@ -1,5 +1,8 @@
+const https = require("https");
+const { spawn } = require("node:child_process");
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { getVoiceConnection } = require("@discordjs/voice");
+const ytdl = require("@distube/ytdl-core");
 const queue = require("audioQueue");
 const customStatus = require("customStatus");
 const joinVoice = require("joinVoice");
@@ -11,8 +14,8 @@ module.exports = {
 		.addSubcommand((subcommand) =>
 			subcommand
 				.setName("youtube")
-				.setDescription("Add a YouTube video to the queue.")
-				.addStringOption((option) => option.setName("search").setDescription("Select from a YouTube search.").setRequired(true))
+				.setDescription("Add a video from YouTube to the queue.")
+				.addStringOption((option) => option.setName("url").setDescription("Enter the URL of the YouTube video.").setRequired(true))
 		)
 		.addSubcommand((subcommand) =>
 			subcommand
@@ -26,25 +29,81 @@ module.exports = {
 				)
 		),
 	async execute(interaction) {
-		const path = interaction.options.getAttachment("file")?.url;
-		if (path) {
-			queue.add(path, async (resource) => {
-				if (resource) {
-					await interaction.reply({ content: `Added to queue.`, flags: MessageFlags.Ephemeral });
-					if (!getVoiceConnection(interaction.guildId)) {
-						const channel = interaction.member.voice.channel;
-						if (channel) {
-							joinVoice(channel);
-						} else {
-							customStatus.showWaiting();
-						}
-					}
-				} else {
-					await interaction.reply({ content: `An error occurred while adding the file.`, flags: MessageFlags.Ephemeral });
+		let metadata = {
+			title: "Unknown",
+			artist: "Unknown",
+			duration: 0,
+			format: null
+		};
+		let stream;
+		switch (interaction.options.getSubcommand()) {
+			case "youtube": {
+				const path = interaction.options.getString("url");
+				try {
+					const output = await ytdl.getInfo(path);
+					metadata.title = output.videoDetails.title || metadata.title;
+					metadata.artist = output.videoDetails.ownerChannelName || metadata.artist;
+					metadata.duration = output.videoDetails.lengthSeconds;
+					stream = ytdl.downloadFromInfo(output, { filter: "audioonly" });
+				} catch (err) {
+					console.error(err);
 				}
-			});
+				break;
+			}
+			case "file": {
+				const path = interaction.options.getAttachment("file")?.url;
+				try {
+					const output = await getMetadata(path);
+					metadata.title = output.format.tags?.title || metadata.title;
+					metadata.artist = output.format.tags?.artist || metadata.artist;
+					metadata.duration = output.format.duration;
+					stream = await new Promise((resolve) => {
+						https.get(path, async (res) => {
+							resolve(res);
+						});
+					});
+				} catch (err) {
+					console.error(err);
+				}
+				break;
+			}
+			default: {
+				await interaction.reply({ content: `Currently unsupported, sorry!`, flags: MessageFlags.Ephemeral });
+				return;
+			}
+		}
+		if (stream) {
+			queue.add(stream, metadata);
+			await interaction.reply({ content: `Added "${metadata.title}" to queue.`, flags: MessageFlags.Ephemeral });
+			if (!getVoiceConnection(interaction.guildId)) {
+				const channel = interaction.member.voice.channel;
+				if (channel) {
+					joinVoice(channel);
+				} else {
+					customStatus.showWaiting();
+				}
+			}
 		} else {
-			await interaction.reply({ content: `An error occurred while adding the file.`, flags: MessageFlags.Ephemeral });
+			await interaction.reply({
+				content: `The queue wasn't modified due to an error.`,
+				flags: MessageFlags.Ephemeral
+			});
 		}
 	}
 };
+
+async function getMetadata(path) {
+	return new Promise((resolve) => {
+		let metadata = "";
+		const ffprobe = spawn("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", path]);
+		ffprobe.stdout.on("data", (data) => {
+			metadata += data;
+		});
+		ffprobe.stderr.on("data", (data) => {
+			console.error(`${data}`);
+		});
+		ffprobe.on("close", () => {
+			resolve(JSON.parse(metadata));
+		});
+	});
+}
