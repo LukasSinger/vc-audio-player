@@ -29,6 +29,8 @@ module.exports = {
 				)
 		),
 	async execute(interaction) {
+		// This relies on network requests, so give as much time as needed
+		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		let metadata = {
 			title: "Unknown",
 			artist: "Unknown",
@@ -68,13 +70,13 @@ module.exports = {
 				break;
 			}
 			default: {
-				await interaction.reply({ content: `Currently unsupported, sorry!`, flags: MessageFlags.Ephemeral });
+				await interaction.editReply({ content: `Currently unsupported, sorry!`, flags: MessageFlags.Ephemeral });
 				return;
 			}
 		}
 		if (stream) {
 			queue.add(stream, metadata);
-			await interaction.reply({ content: `Added "${metadata.title}" to queue.`, flags: MessageFlags.Ephemeral });
+			await interaction.editReply({ content: `Added "${metadata.title}" to queue.`, flags: MessageFlags.Ephemeral });
 			if (!getVoiceConnection(interaction.guildId)) {
 				const channel = interaction.member.voice.channel;
 				if (channel) {
@@ -84,7 +86,7 @@ module.exports = {
 				}
 			}
 		} else {
-			await interaction.reply({
+			await interaction.editReply({
 				content: `The queue wasn't modified due to an error.`,
 				flags: MessageFlags.Ephemeral
 			});
