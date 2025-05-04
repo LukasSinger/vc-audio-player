@@ -1,10 +1,11 @@
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const player = require("audioPlayer");
+const queue = require("audioQueue");
 
 module.exports = {
 	metadata: new SlashCommandBuilder().setName("skip").setDescription(`Skip the currently playing item.`),
 	async execute(interaction) {
-		let replyContent = `Skipped this item.`;
+		let replyContent = `Skipped ${queue.getPlaying()?.metadata.title}.`;
 		if (!player.checkPlayable()) {
 			replyContent = `Nothing to skip.`;
 		} else {
