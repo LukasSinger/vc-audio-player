@@ -1,9 +1,10 @@
 const { Events } = require("discord.js");
 const { getVoiceConnection } = require("@discordjs/voice");
+const config = require("config");
 const queue = require("audioQueue");
+const customStatus = require("customStatus");
 const joinVoice = require("joinVoice");
 const player = require("audioPlayer");
-const config = require("config");
 
 module.exports = {
 	name: Events.VoiceStateUpdate,
@@ -21,6 +22,7 @@ module.exports = {
 				if (channel.members.size == 1 && cid == oldState.channel.id) {
 					// Disconnect if the bot is the only one left
 					connection.destroy();
+					customStatus.showPaused();
 				}
 			}
 		}

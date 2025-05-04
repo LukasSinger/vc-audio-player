@@ -1,6 +1,7 @@
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { getVoiceConnection } = require("@discordjs/voice");
 const queue = require("audioQueue");
+const customStatus = require("customStatus");
 const joinVoice = require("joinVoice");
 
 module.exports = {
@@ -32,7 +33,11 @@ module.exports = {
 					await interaction.reply({ content: `Added to queue.`, flags: MessageFlags.Ephemeral });
 					if (!getVoiceConnection(interaction.guildId)) {
 						const channel = interaction.member.voice.channel;
-						if (channel) joinVoice(channel);
+						if (channel) {
+							joinVoice(channel);
+						} else {
+							customStatus.showWaiting();
+						}
 					}
 				} else {
 					await interaction.reply({ content: `An error occurred while adding the file.`, flags: MessageFlags.Ephemeral });
