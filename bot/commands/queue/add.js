@@ -2,6 +2,7 @@ const https = require("https");
 const { spawn } = require("node:child_process");
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { getVoiceConnection } = require("@discordjs/voice");
+const yt = require("youtube-dl-exec");
 const ytdl = require("@distube/ytdl-core");
 const queue = require("audioQueue");
 const customStatus = require("customStatus");
@@ -15,7 +16,13 @@ module.exports = {
 			subcommand
 				.setName("youtube")
 				.setDescription("Add a video from YouTube to the queue.")
-				.addStringOption((option) => option.setName("url").setDescription("Enter the URL of the YouTube video.").setRequired(true))
+				.addStringOption((option) =>
+					option
+						.setName("search")
+						.setDescription("Start typing to view search results, or enter the URL of a YouTube video.")
+						.setRequired(true)
+						.setAutocomplete(true)
+				)
 		)
 		.addSubcommand((subcommand) =>
 			subcommand
@@ -28,6 +35,40 @@ module.exports = {
 						.setRequired(true)
 				)
 		),
+	async autocomplete(interaction) {
+		const query = interaction.options.getString("search").replace(" ", "+");
+		if (query.length > 1) {
+			const { entries } = await yt(`https://youtube.com/results?search_query=${query}&sp=EgIQAQ%253D%253D`, {
+				dumpSingleJson: true,
+				extractorArgs: "youtube:skip=hls,dash,translated_subs;player_client=ios;player_skip=configs,webpage,js,initial_data",
+				extractorArgs: "youtubetab:skip=webpage", // eslint-disable-line
+				flatPlaylist: true,
+				ignoreErrors: true,
+				lazyPlaylist: true,
+				noCheckCertificates: true,
+				noCheckFormats: true,
+				playlistItems: "1:3",
+				preferInsecure: true,
+				quiet: true,
+				skipDownload: true,
+				sleepRequests: 0
+			});
+			const results = entries.map((el) => {
+				const displayArtist = el.channel.replace(" - Topic", "");
+				let displayName = el.title;
+				// Make space for separator and channel name
+				if (displayName.length > 100 - 3 - displayArtist.length) {
+					// Also make space for ellipsis
+					displayName = displayName.slice(0, 100 - 3 - 3 - displayArtist.length) + "...";
+				}
+				return {
+					name: `${displayName} — ${displayArtist}`,
+					value: el.url
+				};
+			});
+			await interaction.respond(results);
+		}
+	},
 	async execute(interaction) {
 		// This relies on network requests, so give as much time as needed
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -40,7 +81,7 @@ module.exports = {
 		let stream;
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
-				const path = interaction.options.getString("url");
+				const path = interaction.options.getString("search");
 				try {
 					const output = await ytdl.getInfo(path);
 					metadata.title = output.videoDetails.title || metadata.title;
