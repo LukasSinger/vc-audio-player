@@ -5,7 +5,8 @@
 	"scripts": {
 		"start": "node bot/main.js",
 		"test": "export NODE_ENV=test && node bot/main.js",
-		"deploy": "node bot/deployCommands.js"
+		"deploy": "node bot/deployCommands.js",
+		"deploy-test": "export NODE_ENV=test && node bot/deployCommands.js"
 	},
 	"dependencies": {
 		"@discordjs/formatters": "^0.6.0",
