@@ -3,11 +3,14 @@ const { spawn } = require("node:child_process");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { escapeMarkdown } = require("@discordjs/formatters");
 const { getVoiceConnection } = require("@discordjs/voice");
-const yt = require("youtube-dl-exec");
+const ytMusic = require("ytmusic-api");
 const ytdl = require("@distube/ytdl-core");
 const queue = require("audioQueue");
 const customStatus = require("customStatus");
 const joinVoice = require("joinVoice");
+
+const yt = new ytMusic();
+yt.initialize();
 
 module.exports = {
 	metadata: new SlashCommandBuilder()
@@ -48,69 +51,9 @@ module.exports = {
 				const query = interaction.options.getString("search").toLowerCase().replace(" ", "+");
 				let result = query;
 				if (!ytdl.validateURL(query)) {
-					// Try a max of five videos before giving up
-					for (let i = 0; i < 5; i++) {
-						const { entries } = await yt(`https://music.youtube.com/search?q=${query}`, {
-							dumpSingleJson: true,
-							extractorArgs:
-								"youtube:skip=hls,dash,translated_subs;player_client=ios;player_skip=configs,webpage,js,initial_data",
-							extractorArgs: "youtubetab:skip=webpage", // eslint-disable-line
-							flatPlaylist: true,
-							ignoreErrors: true,
-							lazyPlaylist: true,
-							noCheckCertificates: true,
-							noCheckFormats: true,
-							playlistItems: `${i + 1}:${i + 1}`,
-							preferInsecure: true,
-							quiet: true,
-							skipDownload: true,
-							sleepRequests: 0
-						});
-						let metadata;
-						try {
-							metadata = await ytdl.getBasicInfo(entries[0].url);
-						} catch (err) {
-							console.error(err);
-						}
-						if (!metadata) continue;
-						const channel = escapeMarkdown(metadata.videoDetails.author.name.replace(" - Topic", ""));
-						const title = escapeMarkdown(entries[0].title);
-						if (doesMetadataMatchQuery(query, title, channel)) {
-							result = entries[0].url;
-							await interaction.editReply({ content: "Retrieving audio...", components: [] });
-							break;
-						} else {
-							await interaction.editReply({
-								content: `Add "${title} — ${channel}" to queue?`,
-								components: [
-									new ActionRowBuilder().addComponents(
-										new ButtonBuilder().setCustomId("confirm").setLabel("Yes").setStyle(ButtonStyle.Primary),
-										new ButtonBuilder().setCustomId("next").setLabel("Try next").setStyle(ButtonStyle.Secondary)
-									)
-								]
-							});
-							let selection;
-							try {
-								selection = await response.resource.message.awaitMessageComponent({
-									time: 60000
-								});
-							} catch (err) {
-								await interaction.editReply({
-									content: `Timed out. Please try searching again.`,
-									components: []
-								});
-								return;
-							}
-							if (selection?.customId === "confirm") {
-								result = entries[0].url;
-								await selection.update({ content: "Retrieving audio...", components: [] });
-								break;
-							} else {
-								await selection.update({ content: "Trying next match...", components: [] });
-							}
-						}
-					}
-					if (result === query) {
+					const entries = await yt.searchSongs(query);
+					result = await findBestMatch(interaction, response, query, entries);
+					if (!result || result === query) {
 						await interaction.editReply({
 							content: `Giving up -- try modifying your search to be more specific.`,
 							components: []
@@ -177,6 +120,47 @@ function doesMetadataMatchQuery(query, title, channel) {
 		if (!titleMatch && !channelMatch) return false;
 	}
 	return true;
+}
+
+async function findBestMatch(interaction, response, query, entries) {
+	// Try a max of five entries before giving up
+	for (let i = 0; i < 5; i++) {
+		if (!entries[i]) continue;
+		const channel = escapeMarkdown(entries[i].artist.name.replace(" - Topic", ""));
+		const title = escapeMarkdown(entries[i].name);
+		if (doesMetadataMatchQuery(query, title, channel)) {
+			interaction.editReply({ content: "Preparing audio...", components: [] });
+			return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
+		} else {
+			await interaction.editReply({
+				content: `Add "${title} — ${channel}" to queue?`,
+				components: [
+					new ActionRowBuilder().addComponents(
+						new ButtonBuilder().setCustomId("confirm").setLabel("Yes").setStyle(ButtonStyle.Primary),
+						new ButtonBuilder().setCustomId("next").setLabel("Try next").setStyle(ButtonStyle.Secondary)
+					)
+				]
+			});
+			let selection;
+			try {
+				selection = await response.resource.message.awaitMessageComponent({
+					time: 60000
+				});
+			} catch (err) {
+				await interaction.editReply({
+					content: `Timed out. Please try searching again.`,
+					components: []
+				});
+				return;
+			}
+			if (selection?.customId === "confirm") {
+				selection.update({ content: "Preparing audio...", components: [] });
+				return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
+			} else {
+				selection.update({ content: "Trying next match...", components: [] });
+			}
+		}
+	}
 }
 
 async function getMetadata(path) {
