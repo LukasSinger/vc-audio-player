@@ -15,7 +15,7 @@
 		"@distube/ytdl-core": "^4.16.10",
 		"any-shell-escape": "^0.1.1",
 		"config": "^3.3.12",
-		"discord.js": "^14.18.0",
+		"discord.js": "^14.19.3",
 		"dotenv": "^16.5.0",
 		"ffmpeg-static": "^5.2.0",
 		"ffprobe-static": "^3.1.0",
