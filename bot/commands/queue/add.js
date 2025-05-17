@@ -162,9 +162,10 @@ module.exports = {
 			if (!getVoiceConnection(interaction.guildId)) {
 				const channel = interaction.member.voice.channel;
 				if (channel) {
+					customStatus.showLoading();
 					joinVoice(channel);
-				} else {
-					customStatus.showWaiting();
+				} else if (!queue.getPlaying()) {
+					customStatus.showQueued();
 				}
 			}
 		} else {

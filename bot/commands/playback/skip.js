@@ -1,4 +1,5 @@
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
+const customStatus = require("customStatus");
 const player = require("audioPlayer");
 const queue = require("audioQueue");
 
@@ -10,6 +11,7 @@ module.exports = {
 			replyContent = `Nothing to skip.`;
 		} else {
 			player.stop();
+			customStatus.showLoading();
 		}
 		await interaction.reply({
 			content: replyContent,

@@ -13,6 +13,7 @@ module.exports = {
 			// Ignore the bot joining or leaving
 			if (getVoiceConnection(newState.guild.id) == undefined) {
 				if (newState.channel?.members.size > 0 && (queue.size() > 0 || player.checkPlayable())) {
+					if (!queue.getPlaying()) customStatus.showLoading();
 					joinVoice(newState.channel);
 				}
 			} else {
