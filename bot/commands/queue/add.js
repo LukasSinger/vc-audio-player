@@ -1,6 +1,6 @@
 const https = require("https");
 const { spawn } = require("node:child_process");
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder } = require("discord.js");
+const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { escapeMarkdown } = require("@discordjs/formatters");
 const { getVoiceConnection } = require("@discordjs/voice");
 const ytMusic = require("ytmusic-api");
@@ -21,7 +21,11 @@ module.exports = {
 				.setName("youtube")
 				.setDescription("Add a video from YouTube to the queue.")
 				.addStringOption((option) =>
-					option.setName("search").setDescription("Enter a search query or the URL of a YouTube video.").setRequired(true)
+					option
+						.setName("search")
+						.setDescription("Start typing to view search results, or enter the URL of a YouTube video.")
+						.setRequired(true)
+						.setAutocomplete(true)
 				)
 		)
 		.addSubcommand((subcommand) =>
@@ -35,9 +39,29 @@ module.exports = {
 						.setRequired(true)
 				)
 		),
+	async autocomplete(interaction) {
+		const query = interaction.options.getString("search").replace(" ", "+");
+		if (query.length > 1) {
+			const entries = await getSearchResults(query);
+			const results = entries.map((el) => {
+				const displayArtist = el.artist.name.replace(" - Topic", "");
+				let displayName = el.name;
+				// Make space for separator and channel name
+				if (displayName.length > 100 - 3 - displayArtist.length) {
+					// Also make space for ellipsis
+					displayName = displayName.slice(0, 100 - 3 - 3 - displayArtist.length) + "...";
+				}
+				return {
+					name: `${displayName} — ${displayArtist}`,
+					value: el.videoId
+				};
+			});
+			await interaction.respond(results);
+		}
+	},
 	async execute(interaction) {
 		// This relies on network requests, so give as much time as needed
-		const response = await interaction.deferReply({ flags: MessageFlags.Ephemeral, withResponse: true });
+		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		let metadata = {
 			title: "Unknown",
 			artist: "Unknown",
@@ -47,23 +71,12 @@ module.exports = {
 		let stream;
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
-				// Search from provided query
-				const query = interaction.options.getString("search").toLowerCase();
-				let result = query;
-				if (!ytdl.validateURL(query)) {
-					const entries = await yt.searchSongs(query);
-					result = await findBestMatch(interaction, response, query, entries);
-					if (!result || result === query) {
-						await interaction.editReply({
-							content: `Giving up -- try modifying your search to be more specific.`,
-							components: []
-						});
-						return;
-					}
-				}
-				// Once video is confirmed, start retrieval
+				let path = interaction.options.getString("search");
 				try {
-					const output = await ytdl.getInfo(result);
+					if (!ytdl.validateURL(path)) {
+						path = (await getSearchResults(path))[0].videoId;
+					}
+					const output = await ytdl.getInfo(path);
 					metadata.title = escapeMarkdown(output.videoDetails.title) || metadata.title;
 					metadata.artist = escapeMarkdown(output.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
 					metadata.duration = output.videoDetails.lengthSeconds;
@@ -97,7 +110,7 @@ module.exports = {
 		}
 		if (stream) {
 			queue.add(stream, metadata);
-			await interaction.editReply({ content: `Added "${metadata.title} — ${metadata.artist}" to queue.`, components: [] });
+			await interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 			if (!getVoiceConnection(interaction.guildId)) {
 				const channel = interaction.member.voice.channel;
 				if (channel) {
@@ -107,60 +120,15 @@ module.exports = {
 				}
 			}
 		} else {
-			await interaction.editReply({ content: `The queue wasn't modified due to an error.`, components: [] });
+			await interaction.editReply(`The queue wasn't modified due to an error.`);
 		}
 	}
 };
 
-function doesMetadataMatchQuery(query, title, channel) {
-	for (const t of query.split(" ")) {
-		const term = t.toLowerCase();
-		const titleMatch = title.toLowerCase().includes(term);
-		const channelMatch = channel.toLowerCase().includes(term);
-		if (!titleMatch && !channelMatch) return false;
-	}
-	return true;
-}
-
-async function findBestMatch(interaction, response, query, entries) {
-	// Try a max of five entries before giving up
-	for (let i = 0; i < 5; i++) {
-		if (!entries[i]) continue;
-		const channel = escapeMarkdown(entries[i].artist.name.replace(" - Topic", ""));
-		const title = escapeMarkdown(entries[i].name);
-		if (doesMetadataMatchQuery(query, title, channel)) {
-			interaction.editReply({ content: "Preparing audio...", components: [] });
-			return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
-		} else {
-			await interaction.editReply({
-				content: `Add "${title} — ${channel}" to queue?`,
-				components: [
-					new ActionRowBuilder().addComponents(
-						new ButtonBuilder().setCustomId("confirm").setLabel("Yes").setStyle(ButtonStyle.Primary),
-						new ButtonBuilder().setCustomId("next").setLabel("Try next").setStyle(ButtonStyle.Secondary)
-					)
-				]
-			});
-			let selection;
-			try {
-				selection = await response.resource.message.awaitMessageComponent({
-					time: 60000
-				});
-			} catch (err) {
-				await interaction.editReply({
-					content: `Timed out. Please try searching again.`,
-					components: []
-				});
-				return;
-			}
-			if (selection?.customId === "confirm") {
-				selection.update({ content: "Preparing audio...", components: [] });
-				return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
-			} else {
-				await selection.update({ content: "Trying next match...", components: [] });
-			}
-		}
-	}
+async function getSearchResults(query) {
+	const entries = await Promise.all([yt.searchSongs(query), yt.searchVideos(query)]);
+	// Get the first 3 songs and the first 2 videos from the results
+	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
 }
 
 async function getMetadata(path) {
