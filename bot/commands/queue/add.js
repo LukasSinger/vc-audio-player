@@ -1,3 +1,4 @@
+const { URL } = require("node:url");
 const { spawn } = require("node:child_process");
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { escapeMarkdown } = require("@discordjs/formatters");
@@ -113,10 +114,15 @@ module.exports = {
 			}
 			case "playlist": {
 				let path = interaction.options.getString("search");
+				const parsedPath = await parsePlaylistURL(path);
 				let entries;
 				try {
-					entries = await getPlaylistContents(path);
+					entries = await getPlaylistContents(parsedPath);
 				} catch (err) {
+					if (err.cause === "albumPlaylist") {
+						await interaction.editReply(err.message);
+						return;
+					}
 					path = (await getPlaylistResults(path))[0].albumId;
 					entries = await getPlaylistContents(path);
 				}
@@ -127,7 +133,7 @@ module.exports = {
 						duration: entry.duration
 					});
 				}
-				const playlistInfo = await yt.getPlaylist(path);
+				const playlistInfo = await yt.getPlaylist(parsedPath);
 				metadata.title = playlistInfo.name;
 				metadata.artist = playlistInfo.artist.name;
 				data = true;
@@ -186,14 +192,26 @@ async function getPlaylistResults(query) {
 	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
 }
 
+async function parsePlaylistURL(url) {
+	if (!URL.canParse(url)) return url;
+	const urlObj = new URL(url);
+	return urlObj.searchParams.get("list");
+}
+
 async function getPlaylistContents(path) {
-	if (path.length > 17) {
-		// Normal playlist
-		return await yt.getPlaylistVideos(path);
-	} else {
+	if (path.length === 17) {
 		// Album
 		return (await yt.getAlbum(path)).songs;
-	}
+	} else if (path.length === 34) {
+		// Normal playlist
+		return await yt.getPlaylistVideos(path);
+	} else if (path.length === 41) {
+		// Album playlist (unfortuately the API doesn't seem to support this)
+		throw new Error(
+			"Due to limitations imposed by YouTube, you can't add an official album by URL. Try one of the following:\n- Search for your album instead of pasting a URL\n- Find a community-generated version of the playlist\n- Create a public or unlisted playlist and add the album's contents",
+			{ cause: "albumPlaylist" }
+		);
+	} else return;
 }
 
 async function getMetadata(path) {
