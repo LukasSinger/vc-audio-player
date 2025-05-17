@@ -5,7 +5,7 @@ const queue = require("audioQueue");
 module.exports = {
 	metadata: new SlashCommandBuilder().setName("skip").setDescription(`Skip the currently playing item.`),
 	async execute(interaction) {
-		let replyContent = `Skipped ${queue.getPlaying()?.metadata.title}.`;
+		let replyContent = `Skipped "${queue.getPlaying().toString()}".`;
 		if (!player.checkPlayable()) {
 			replyContent = `Nothing to skip.`;
 		} else {
