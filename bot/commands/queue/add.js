@@ -40,7 +40,7 @@ module.exports = {
 				)
 		),
 	async autocomplete(interaction) {
-		const query = interaction.options.getString("search").replace(" ", "+");
+		const query = interaction.options.getString("search");
 		if (query.length > 1) {
 			const entries = await getSearchResults(query);
 			const results = entries.map((el) => {
