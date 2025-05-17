@@ -48,7 +48,7 @@ module.exports = {
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
 				// Search from provided query
-				const query = interaction.options.getString("search").toLowerCase().replace(" ", "+");
+				const query = interaction.options.getString("search").toLowerCase();
 				let result = query;
 				if (!ytdl.validateURL(query)) {
 					const entries = await yt.searchSongs(query);
@@ -113,7 +113,7 @@ module.exports = {
 };
 
 function doesMetadataMatchQuery(query, title, channel) {
-	for (const t of query.split("+")) {
+	for (const t of query.split(" ")) {
 		const term = t.toLowerCase();
 		const titleMatch = title.toLowerCase().includes(term);
 		const channelMatch = channel.toLowerCase().includes(term);
@@ -157,7 +157,7 @@ async function findBestMatch(interaction, response, query, entries) {
 				selection.update({ content: "Preparing audio...", components: [] });
 				return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
 			} else {
-				selection.update({ content: "Trying next match...", components: [] });
+				await selection.update({ content: "Trying next match...", components: [] });
 			}
 		}
 	}
