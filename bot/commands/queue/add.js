@@ -28,6 +28,14 @@ module.exports = {
 						.setAutocomplete(true)
 				)
 		)
+		// .addSubcommand((subcommand) =>
+		// 	subcommand
+		// 		.setName("playlist")
+		// 		.setDescription("Add a YouTube playlist to the queue.")
+		// 		.addStringOption((option) =>
+		// 			option.setName("link").setDescription("Enter the URL of a YouTube playlist.").setRequired(true)
+		// 		)
+		// )
 		.addSubcommand((subcommand) =>
 			subcommand
 				.setName("file")
@@ -73,7 +81,7 @@ module.exports = {
 			case "youtube": {
 				let path = interaction.options.getString("search");
 				try {
-					if (!ytdl.validateURL(path)) {
+					if (!ytdl.validateID(path)) {
 						path = (await getSearchResults(path))[0].videoId;
 					}
 					const output = await ytdl.getInfo(path);
