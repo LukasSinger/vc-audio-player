@@ -27,14 +27,18 @@ module.exports = {
 						.setAutocomplete(true)
 				)
 		)
-		// .addSubcommand((subcommand) =>
-		// 	subcommand
-		// 		.setName("playlist")
-		// 		.setDescription("Add a YouTube playlist to the queue.")
-		// 		.addStringOption((option) =>
-		// 			option.setName("link").setDescription("Enter the URL of a YouTube playlist.").setRequired(true)
-		// 		)
-		// )
+		.addSubcommand((subcommand) =>
+			subcommand
+				.setName("playlist")
+				.setDescription("Add a YouTube playlist to the queue.")
+				.addStringOption((option) =>
+					option
+						.setName("search")
+						.setDescription("Start typing to view search results, or enter the URL of a YouTube playlist.")
+						.setRequired(true)
+						.setAutocomplete(true)
+				)
+		)
 		.addSubcommand((subcommand) =>
 			subcommand
 				.setName("file")
@@ -49,7 +53,20 @@ module.exports = {
 	async autocomplete(interaction) {
 		const query = interaction.options.getString("search");
 		if (query.length > 1) {
-			const entries = await getSearchResults(query);
+			let entries;
+			switch (interaction.options.getSubcommand()) {
+				case "youtube": {
+					entries = await getSearchResults(query);
+					break;
+				}
+				case "playlist": {
+					entries = await getPlaylistResults(query);
+					break;
+				}
+				default: {
+					console.error("Unknown autocomplete interaction.");
+				}
+			}
 			const results = entries.map((el) => {
 				const displayArtist = el.artist.name.replace(" - Topic", "");
 				let displayName = el.name;
@@ -60,7 +77,7 @@ module.exports = {
 				}
 				return {
 					name: `${displayName} — ${displayArtist}`,
-					value: el.videoId
+					value: el.videoId || el.albumId || el.playlistId
 				};
 			});
 			await interaction.respond(results);
@@ -87,8 +104,37 @@ module.exports = {
 					metadata.title = escapeMarkdown(data.videoDetails.title) || metadata.title;
 					metadata.artist = escapeMarkdown(data.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
 					metadata.duration = data.videoDetails.lengthSeconds;
+					queue.add("video", data, metadata);
+					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
 					console.error(err);
+				}
+				break;
+			}
+			case "playlist": {
+				let path = interaction.options.getString("search");
+				let entries;
+				try {
+					entries = await getPlaylistContents(path);
+				} catch (err) {
+					path = (await getPlaylistResults(path))[0].albumId;
+					entries = await getPlaylistContents(path);
+				}
+				for (const entry of entries) {
+					queue.add("playlistVideo", entry.videoId, {
+						title: entry.name,
+						artist: entry.artist.name.replace(" - Topic", ""),
+						duration: entry.duration
+					});
+				}
+				const playlistInfo = await yt.getPlaylist(path);
+				metadata.title = playlistInfo.name;
+				metadata.artist = playlistInfo.artist.name;
+				data = true;
+				if (playlistInfo.artist.artistId === null) {
+					interaction.editReply(`Added all items from "${metadata.title}" to queue.`);
+				} else {
+					interaction.editReply(`Added all items from "${metadata.title} — ${metadata.artist}" to queue.`);
 				}
 				break;
 			}
@@ -100,6 +146,8 @@ module.exports = {
 					metadata.title = output.format.tags?.title || metadata.title;
 					metadata.artist = output.format.tags?.artist || metadata.artist;
 					metadata.duration = output.format.duration;
+					queue.add("file", data, metadata);
+					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
 					console.error(err);
 				}
@@ -111,8 +159,6 @@ module.exports = {
 			}
 		}
 		if (data) {
-			queue.add(data, metadata);
-			await interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 			if (!getVoiceConnection(interaction.guildId)) {
 				const channel = interaction.member.voice.channel;
 				if (channel) {
@@ -131,6 +177,22 @@ async function getSearchResults(query) {
 	const entries = await Promise.all([yt.searchSongs(query), yt.searchVideos(query)]);
 	// Get the first 3 songs and the first 2 videos from the results
 	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
+}
+
+async function getPlaylistResults(query) {
+	const entries = await Promise.all([yt.searchAlbums(query), yt.searchPlaylists(query)]);
+	// Get the first 3 albums and the first 2 playlists from the results
+	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
+}
+
+async function getPlaylistContents(path) {
+	if (path.length > 17) {
+		// Normal playlist
+		return await yt.getPlaylistVideos(path);
+	} else {
+		// Album
+		return (await yt.getAlbum(path)).songs;
+	}
 }
 
 async function getMetadata(path) {
