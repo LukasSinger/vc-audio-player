@@ -1,4 +1,3 @@
-const https = require("https");
 const { spawn } = require("node:child_process");
 const { MessageFlags, SlashCommandBuilder } = require("discord.js");
 const { escapeMarkdown } = require("@discordjs/formatters");
@@ -76,7 +75,7 @@ module.exports = {
 			duration: 0,
 			format: null
 		};
-		let stream;
+		let data;
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
 				let path = interaction.options.getString("search");
@@ -84,11 +83,10 @@ module.exports = {
 					if (!ytdl.validateID(path)) {
 						path = (await getSearchResults(path))[0].videoId;
 					}
-					const output = await ytdl.getInfo(path);
-					metadata.title = escapeMarkdown(output.videoDetails.title) || metadata.title;
-					metadata.artist = escapeMarkdown(output.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
-					metadata.duration = output.videoDetails.lengthSeconds;
-					stream = ytdl.downloadFromInfo(output, { filter: "audioonly" });
+					data = await ytdl.getInfo(path);
+					metadata.title = escapeMarkdown(data.videoDetails.title) || metadata.title;
+					metadata.artist = escapeMarkdown(data.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
+					metadata.duration = data.videoDetails.lengthSeconds;
 				} catch (err) {
 					console.error(err);
 				}
@@ -97,15 +95,11 @@ module.exports = {
 			case "file": {
 				const path = interaction.options.getAttachment("file")?.url;
 				try {
+					data = path;
 					const output = await getMetadata(path);
 					metadata.title = output.format.tags?.title || metadata.title;
 					metadata.artist = output.format.tags?.artist || metadata.artist;
 					metadata.duration = output.format.duration;
-					stream = await new Promise((resolve) => {
-						https.get(path, async (res) => {
-							resolve(res);
-						});
-					});
 				} catch (err) {
 					console.error(err);
 				}
@@ -116,8 +110,8 @@ module.exports = {
 				return;
 			}
 		}
-		if (stream) {
-			queue.add(stream, metadata);
+		if (data) {
+			queue.add(data, metadata);
 			await interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 			if (!getVoiceConnection(interaction.guildId)) {
 				const channel = interaction.member.voice.channel;
