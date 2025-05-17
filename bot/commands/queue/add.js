@@ -48,11 +48,10 @@ module.exports = {
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
 				// Search from provided query
-				const query = interaction.options.getString("search").toLowerCase().replace(" ", "+");
+				const query = interaction.options.getString("search").toLowerCase();
 				let result = query;
 				if (!ytdl.validateURL(query)) {
-					const entries = await yt.searchSongs(query);
-					result = await findBestMatch(interaction, response, query, entries);
+					result = await findBestMatch(interaction, response, query);
 					if (!result || result === query) {
 						await interaction.editReply({
 							content: `Giving up -- try modifying your search to be more specific.`,
@@ -112,28 +111,28 @@ module.exports = {
 	}
 };
 
-function doesMetadataMatchQuery(query, title, channel) {
-	for (const t of query.split("+")) {
-		const term = t.toLowerCase();
-		const titleMatch = title.toLowerCase().includes(term);
-		const channelMatch = channel.toLowerCase().includes(term);
-		if (!titleMatch && !channelMatch) return false;
+async function findBestMatch(interaction, response, query) {
+	// Score five song results
+	const songEntries = await yt.searchSongs(query);
+	const scoredEntries = songEntries.slice(0, 5).map((entry) => scoreEntry(query, entry));
+	scoredEntries.sort(sortScored);
+	// Add five videos as well if the top result isn't a perfect match
+	if (scoredEntries[0].score < query.split(" ").length) {
+		const videoEntries = await yt.searchVideos(query);
+		for (const entry of videoEntries.slice(0, 5).map((entry) => scoreEntry(query, entry))) {
+			scoredEntries.push(entry);
+		}
+		scoredEntries.sort(sortScored);
 	}
-	return true;
-}
-
-async function findBestMatch(interaction, response, query, entries) {
-	// Try a max of five entries before giving up
+	// Try the five highest-ranked entries before giving up
 	for (let i = 0; i < 5; i++) {
-		if (!entries[i]) continue;
-		const channel = escapeMarkdown(entries[i].artist.name.replace(" - Topic", ""));
-		const title = escapeMarkdown(entries[i].name);
-		if (doesMetadataMatchQuery(query, title, channel)) {
+		if (!scoredEntries[i].url) continue;
+		if (scoredEntries[i].score === query.split(" ").length) {
 			interaction.editReply({ content: "Preparing audio...", components: [] });
-			return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
+			return `https://music.youtube.com/watch?v=${scoredEntries[i].url}`;
 		} else {
 			await interaction.editReply({
-				content: `Add "${title} — ${channel}" to queue?`,
+				content: `Add "${scoredEntries[i].title} — ${scoredEntries[i].artist}" to queue?`,
 				components: [
 					new ActionRowBuilder().addComponents(
 						new ButtonBuilder().setCustomId("confirm").setLabel("Yes").setStyle(ButtonStyle.Primary),
@@ -155,12 +154,33 @@ async function findBestMatch(interaction, response, query, entries) {
 			}
 			if (selection?.customId === "confirm") {
 				selection.update({ content: "Preparing audio...", components: [] });
-				return `https://music.youtube.com/watch?v=${entries[i].videoId}`;
+				return `https://music.youtube.com/watch?v=${scoredEntries[i].url}`;
 			} else {
-				selection.update({ content: "Trying next match...", components: [] });
+				await selection.update({ content: "Trying next match...", components: [] });
 			}
 		}
 	}
+}
+
+function scoreEntry(query, entry) {
+	if (!entry) return { title: null, artist: null, url: null, score: -1 };
+	const title = escapeMarkdown(entry.name);
+	const artist = escapeMarkdown(entry.artist.name.replace(" - Topic", ""));
+	let score = 0;
+	for (const t of query.split(" ")) {
+		const term = t.toLowerCase();
+		const titleMatch = title.toLowerCase().includes(term);
+		const artistMatch = artist.toLowerCase().includes(term);
+		if (titleMatch || artistMatch) score++;
+	}
+	console.log(title + score);
+	return { title: title, artist: artist, url: entry.videoId, score: score };
+}
+
+function sortScored(a, b) {
+	if (a.score > b.score) return -1;
+	else if (a.score < b.score) return 1;
+	else return 0;
 }
 
 async function getMetadata(path) {
