@@ -1,23 +1,24 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { Client, Collection, GatewayIntentBits } = require("discord.js");
-const forEachCommand = require("forEachCommand");
-require("dotenv").config();
+import fs from "node:fs";
+import path from "node:path";
+import { Client, GatewayIntentBits } from "discord.js";
+import * as dotenv from "dotenv";
+import { initCommands } from "./commands/commands.ts";
+
+dotenv.config();
 
 const client = new Client({
 	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]
 });
 
 // Build command index
-client.commands = new Collection();
-forEachCommand(__dirname, (command) => client.commands.set(command.metadata.name, command));
+await initCommands();
 
 // Register event handlers
-const eventsPath = path.join(__dirname, "events");
+const eventsPath = path.join(import.meta.dirname, "events");
 const eventFiles = fs.readdirSync(eventsPath).filter((file) => file.endsWith(".js"));
 for (const file of eventFiles) {
 	const filePath = path.join(eventsPath, file);
-	const event = require(filePath);
+	const event = (await import(filePath)).default;
 	if (event.once) {
 		client.once(event.name, (...args) => event.execute(...args));
 	} else {

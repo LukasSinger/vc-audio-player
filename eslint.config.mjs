@@ -1,14 +1,16 @@
 import js from "@eslint/js";
 import globals from "globals";
+import tseslint from "typescript-eslint";
 import { defineConfig } from "eslint/config";
 
 export default defineConfig([
-	{ files: ["**/*.{js,mjs,cjs}"], plugins: { js }, extends: ["js/recommended"] },
-	{ files: ["**/*.js"], languageOptions: { sourceType: "commonjs" } },
-	{ files: ["**/*.{js,mjs,cjs}"], languageOptions: { globals: globals.node } },
+	{ files: ["**/*.{js,mjs,cjs,ts,mts,cts}"], plugins: { js }, extends: ["js/recommended"] },
+	{ files: ["**/*.{js,mjs,cjs,ts,mts,cts}"], languageOptions: { globals: globals.node } },
+	tseslint.configs.recommended,
 	{
 		rules: {
-			"no-unused-vars": "warn",
+			"no-unused-vars": "off",
+			"@typescript-eslint/no-unused-vars": "error",
 			"no-inner-declarations": "off",
 			"no-empty": "off"
 		}

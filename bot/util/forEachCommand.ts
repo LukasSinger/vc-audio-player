@@ -1,15 +1,16 @@
-const fs = require("node:fs");
-const path = require("node:path");
+import fs from "node:fs";
+import path from "node:path";
+import { type Command } from "../commands/commands.ts";
 
-module.exports = function forEachCommand(botDir, callback) {
-	const foldersPath = path.join(botDir, "commands");
-	const commandFolders = fs.readdirSync(foldersPath);
+export async function forEachCommand(cmdDir: string, callback: (command: Command) => void) {
+	const commandFolders = fs.readdirSync(cmdDir);
 	for (const folder of commandFolders) {
-		const commandsPath = path.join(foldersPath, folder);
+		if (folder === "commands.js") continue;
+		const commandsPath = path.join(cmdDir, folder);
 		const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith(".js"));
 		for (const file of commandFiles) {
 			const filePath = path.join(commandsPath, file);
-			const command = require(filePath);
+			const command = (await import(filePath)).default as Command;
 			if ("metadata" in command && "execute" in command) {
 				callback(command);
 			} else {
@@ -17,4 +18,4 @@ module.exports = function forEachCommand(botDir, callback) {
 			}
 		}
 	}
-};
+}

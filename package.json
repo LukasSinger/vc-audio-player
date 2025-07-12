@@ -1,12 +1,13 @@
 {
 	"name": "chicken-jockie",
 	"version": "0.1.0",
-	"main": "bot/main.js",
+	"main": "build/main.js",
+	"type": "module",
 	"scripts": {
-		"start": "node bot/main.js",
-		"test": "export NODE_ENV=test && node bot/main.js",
-		"deploy": "node bot/deployCommands.js",
-		"deploy-test": "export NODE_ENV=test && node bot/deployCommands.js"
+		"start": "npx tsc && node build/main.js",
+		"test": "export NODE_ENV=test && npx tsc && node build/main.js",
+		"deploy": "npx tsc && node build/deployCommands.js",
+		"deploy-test": "export NODE_ENV=test && npx tsc && node build/deployCommands.js"
 	},
 	"dependencies": {
 		"@discordjs/formatters": "^0.6.0",
@@ -25,10 +26,14 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.24.0",
+		"@types/config": "^3.3.5",
+		"@types/node": "^24.0.12",
 		"eslint": "^9.24.0",
-		"globals": "^16.0.0"
+		"globals": "^16.0.0",
+		"typescript": "^5.8.3",
+		"typescript-eslint": "^8.36.0"
 	},
 	"engines": {
-		"node": "22.14.0"
+		"node": "22.17.0"
 	}
 }

@@ -1,9 +1,10 @@
-const { AudioPlayerStatus, VoiceConnectionStatus, entersState, joinVoiceChannel } = require("@discordjs/voice");
-const player = require("audioPlayer");
-const queue = require("audioQueue");
-const customStatus = require("customStatus");
+import { type VoiceBasedChannel } from "discord.js";
+import { AudioPlayerStatus, VoiceConnectionStatus, entersState, joinVoiceChannel } from "@discordjs/voice";
+import { player } from "./audioPlayer.ts";
+import * as queue from "./audioQueue.ts";
+import * as customStatus from "./customStatus.ts";
 
-module.exports = function joinVoice(channel) {
+export function joinVoice(channel: VoiceBasedChannel) {
 	const connection = joinVoiceChannel({
 		channelId: channel.id,
 		guildId: channel.guild.id,
@@ -26,4 +27,4 @@ module.exports = function joinVoice(channel) {
 		}
 		customStatus.showEmpty();
 	});
-};
+}

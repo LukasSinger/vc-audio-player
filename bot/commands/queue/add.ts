@@ -1,18 +1,23 @@
-const { URL } = require("node:url");
-const { spawn } = require("node:child_process");
-const { MessageFlags, SlashCommandBuilder } = require("discord.js");
-const { escapeMarkdown } = require("@discordjs/formatters");
-const { getVoiceConnection } = require("@discordjs/voice");
-const ytMusic = require("ytmusic-api");
-const ytdl = require("@distube/ytdl-core");
-const queue = require("audioQueue");
-const customStatus = require("customStatus");
-const joinVoice = require("joinVoice");
+import { spawn } from "node:child_process";
+import {
+	type AutocompleteInteraction,
+	type ChatInputCommandInteraction,
+	type GuildMember,
+	MessageFlags,
+	SlashCommandBuilder
+} from "discord.js";
+import { escapeMarkdown } from "@discordjs/formatters";
+import { getVoiceConnection } from "@discordjs/voice";
+import ytMusic, { type AlbumDetailed, type PlaylistDetailed, type SongDetailed, type VideoDetailed } from "ytmusic-api";
+import ytdl from "@distube/ytdl-core";
+import * as queue from "../../util/audioQueue.ts";
+import * as customStatus from "../../util/customStatus.ts";
+import { joinVoice } from "../../util/joinVoice.ts";
 
 const yt = new ytMusic();
 yt.initialize();
 
-module.exports = {
+export default {
 	metadata: new SlashCommandBuilder()
 		.setName("add")
 		.setDescription(`Add a YouTube video or upload a file to the queue.`)
@@ -51,8 +56,8 @@ module.exports = {
 						.setRequired(true)
 				)
 		),
-	async autocomplete(interaction) {
-		const query = interaction.options.getString("search");
+	async autocomplete(interaction: AutocompleteInteraction) {
+		const query = interaction.options.getString("search") || "";
 		if (query.length > 1) {
 			let entries;
 			switch (interaction.options.getSubcommand()) {
@@ -84,28 +89,29 @@ module.exports = {
 			await interaction.respond(results);
 		}
 	},
-	async execute(interaction) {
+	async execute(interaction: ChatInputCommandInteraction) {
 		// This relies on network requests, so give as much time as needed
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-		let metadata = {
+		const metadata = {
 			title: "Unknown",
 			artist: "Unknown",
 			duration: 0,
 			format: null
 		};
-		let data;
+		let hasValidData = true;
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
-				let path = interaction.options.getString("search");
+				let path = interaction.options.getString("search") || "";
 				try {
 					if (!ytdl.validateID(path)) {
 						path = (await getSearchResults(path))[0].videoId;
 					}
-					data = await ytdl.getInfo(path);
+					const data = await ytdl.getInfo(path);
+					hasValidData = true;
 					metadata.title = escapeMarkdown(data.videoDetails.title) || metadata.title;
 					metadata.artist = escapeMarkdown(data.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
-					metadata.duration = data.videoDetails.lengthSeconds;
-					queue.add("video", data, metadata);
+					metadata.duration = Number(data.videoDetails.lengthSeconds);
+					queue.addVideo(metadata, data);
 					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
 					console.error(err);
@@ -113,9 +119,9 @@ module.exports = {
 				break;
 			}
 			case "playlist": {
-				let path = interaction.options.getString("search");
+				let path = interaction.options.getString("search") || "";
 				const parsedPath = await parsePlaylistURL(path);
-				let entries;
+				let entries: (SongDetailed | VideoDetailed)[];
 				try {
 					entries = await getPlaylistContents(parsedPath);
 				} catch (err) {
@@ -123,20 +129,25 @@ module.exports = {
 						await interaction.editReply(err.message);
 						return;
 					}
-					path = (await getPlaylistResults(path))[0].albumId;
+					const firstEntry = (await getPlaylistResults(path))[0];
+					path = firstEntry.type === "ALBUM" ? firstEntry.albumId : firstEntry.playlistId;
 					entries = await getPlaylistContents(path);
 				}
 				for (const entry of entries) {
-					queue.add("playlistVideo", entry.videoId, {
-						title: entry.name,
-						artist: entry.artist.name.replace(" - Topic", ""),
-						duration: entry.duration
-					});
+					queue.addURL(
+						"playlistVideo",
+						{
+							title: entry.name,
+							artist: entry.artist.name.replace(" - Topic", ""),
+							duration: entry.duration || 0,
+							format: null
+						},
+						entry.videoId
+					);
 				}
 				const playlistInfo = await yt.getPlaylist(parsedPath);
 				metadata.title = playlistInfo.name;
 				metadata.artist = playlistInfo.artist.name;
-				data = true;
 				if (playlistInfo.artist.artistId === null) {
 					interaction.editReply(`Added all items from "${metadata.title}" to queue.`);
 				} else {
@@ -145,16 +156,17 @@ module.exports = {
 				break;
 			}
 			case "file": {
-				const path = interaction.options.getAttachment("file")?.url;
+				const path = interaction.options.getAttachment("file")?.url || "";
 				try {
-					data = path;
+					const data = path;
 					const output = await getMetadata(path);
 					metadata.title = output.format.tags?.title || metadata.title;
 					metadata.artist = output.format.tags?.artist || metadata.artist;
 					metadata.duration = output.format.duration;
-					queue.add("file", data, metadata);
+					queue.addURL("file", metadata, data);
 					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
+					hasValidData = false;
 					console.error(err);
 				}
 				break;
@@ -164,9 +176,10 @@ module.exports = {
 				return;
 			}
 		}
-		if (data) {
-			if (!getVoiceConnection(interaction.guildId)) {
-				const channel = interaction.member.voice.channel;
+		if (hasValidData) {
+			if (interaction.guildId && !getVoiceConnection(interaction.guildId)) {
+				const member = interaction.member as GuildMember;
+				const channel = member.voice.channel;
 				if (channel) {
 					customStatus.showLoading();
 					joinVoice(channel);
@@ -180,25 +193,25 @@ module.exports = {
 	}
 };
 
-async function getSearchResults(query) {
+async function getSearchResults(query: string): Promise<(SongDetailed | VideoDetailed)[]> {
 	const entries = await Promise.all([yt.searchSongs(query), yt.searchVideos(query)]);
 	// Get the first 3 songs and the first 2 videos from the results
 	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
 }
 
-async function getPlaylistResults(query) {
+async function getPlaylistResults(query: string): Promise<(AlbumDetailed | PlaylistDetailed)[]> {
 	const entries = await Promise.all([yt.searchAlbums(query), yt.searchPlaylists(query)]);
 	// Get the first 3 albums and the first 2 playlists from the results
 	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
 }
 
-async function parsePlaylistURL(url) {
+async function parsePlaylistURL(url: string) {
 	if (!URL.canParse(url)) return url;
 	const urlObj = new URL(url);
-	return urlObj.searchParams.get("list");
+	return urlObj.searchParams.get("list") || "";
 }
 
-async function getPlaylistContents(path) {
+async function getPlaylistContents(path: string): Promise<SongDetailed[] | VideoDetailed[]> {
 	if (path.length === 17) {
 		// Album
 		return (await yt.getAlbum(path)).songs;
@@ -211,11 +224,12 @@ async function getPlaylistContents(path) {
 			"Due to limitations imposed by YouTube, you can't add an official album by URL. Try one of the following:\n- Search for your album instead of pasting a URL\n- Find a community-generated version of the playlist\n- Create a public or unlisted playlist and add the album's contents",
 			{ cause: "albumPlaylist" }
 		);
-	} else return;
+	} else return [];
 }
 
-async function getMetadata(path) {
-	return new Promise((resolve) => {
+async function getMetadata(path: string) {
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	return new Promise<any>((resolve) => {
 		let metadata = "";
 		const ffprobe = spawn("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", path]);
 		ffprobe.stdout.on("data", (data) => {

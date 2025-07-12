@@ -1,9 +1,11 @@
-const { Events, MessageFlags } = require("discord.js");
+import { type BaseInteraction, Events, MessageFlags } from "discord.js";
+import { commands } from "../commands/commands.ts";
 
-module.exports = {
+export default {
 	name: Events.InteractionCreate,
-	async execute(interaction) {
-		const command = interaction.client.commands.get(interaction.commandName);
+	async execute(interaction: BaseInteraction) {
+		if (!interaction.isAutocomplete() && !interaction.isCommand()) return;
+		const command = commands.get(interaction.commandName);
 
 		if (!command) {
 			console.error(`[ERROR] No command matching ${interaction.commandName} was found.`);
@@ -24,7 +26,7 @@ module.exports = {
 					await interaction.reply({ content: "There was an error while executing this command!", flags: MessageFlags.Ephemeral });
 				}
 			}
-		} else {
+		} else if (interaction.isAutocomplete()) {
 			try {
 				await command.autocomplete(interaction);
 			} catch (error) {
