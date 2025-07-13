@@ -6,6 +6,7 @@
 		"outDir": "build",
 		"resolveJsonModule": true,
 		"rewriteRelativeImportExtensions": true,
+        "skipLibCheck": true,
 		"verbatimModuleSyntax": true
 	},
 	"include": ["bot"],
