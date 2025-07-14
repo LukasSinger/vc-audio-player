@@ -12,14 +12,14 @@ export function joinVoice(channel: VoiceBasedChannel) {
 	});
 	connection.once(VoiceConnectionStatus.Ready, async () => {
 		connection.subscribe(player);
-		while (queue.size() > 0) {
+		while (queue.size() > 0 || queue.getPlaying()) {
 			try {
-				if (queue.getPlaying()) customStatus.showPlaying();
-				await entersState(player, AudioPlayerStatus.Idle, 2147483647); // max 32-bit signed value
 				if (!player.checkPlayable()) {
 					const next = await queue.next();
 					if (next) player.play(next);
 				}
+				if (queue.getPlaying()) customStatus.showPlaying();
+				await entersState(player, AudioPlayerStatus.Idle, 2147483647); // max 32-bit signed value
 			} catch (error) {
 				console.error("Playback failed!");
 				console.error(error);

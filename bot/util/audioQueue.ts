@@ -52,6 +52,7 @@ export const addVideo = async (metadata: QueueItemMetadata, info: ytdl.videoInfo
 };
 
 export const next = async () => {
+	playing = null;
 	const entry = queue.shift();
 	let stream: Stream.Readable | undefined;
 	if (!entry) return;
