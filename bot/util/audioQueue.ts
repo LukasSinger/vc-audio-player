@@ -22,6 +22,8 @@ interface QueueVideoItem {
 	info: ytdl.videoInfo;
 }
 
+const downloadOptions: ytdl.downloadOptions = { filter: "audioonly", liveBuffer: 2000 };
+
 let playing: AudioResource<QueueItemMetadata> | null = null;
 const queue: (QueueURLItem | QueueVideoItem)[] = [];
 
@@ -62,12 +64,12 @@ export const next = async () => {
 		});
 	} else if (entry.type === "video") {
 		// Adding a YouTube video (already retrieved download info)
-		stream = ytdl.downloadFromInfo(entry.info, { filter: "audioonly" });
+		stream = ytdl.downloadFromInfo(entry.info, downloadOptions);
 	} else if (entry.type === "playlistVideo") {
 		// Adding a YouTube video (need to retrieve download info)
 		try {
 			const info = await ytdl.getInfo(entry.url);
-			stream = ytdl.downloadFromInfo(info, { filter: "audioonly" });
+			stream = ytdl.downloadFromInfo(info, downloadOptions);
 		} catch {
 			console.error("Download failed (could be unavailable video)");
 			return;
