@@ -39,7 +39,7 @@ export const getPlaying = () => {
 	return playing;
 };
 
-export const toString = (item) => {
+export const toString = (item: QueueURLItem | QueueVideoItem | AudioResource<QueueItemMetadata>) => {
 	return `${item.metadata.title} — ${item.metadata.artist}`;
 };
 
