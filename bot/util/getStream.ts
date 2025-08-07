@@ -31,7 +31,7 @@ export async function getStream(videoId: string) {
 		});
 		return Readable.fromWeb(streamResults.audioStream);
 	} catch (error) {
-		console.error("Download failed:", error);
+		console.error("A YouTube.js error occurred.");
 		throw new Error(error);
 	}
 }

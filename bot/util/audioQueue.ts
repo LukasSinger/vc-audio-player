@@ -68,8 +68,6 @@ export const next = async () => {
 			stream = await getStream(entry.id);
 		}
 	} catch (error) {
-		console.error("Download failed (could be unavailable video)");
-		console.error(error);
 		throw new Error(error);
 	}
 	if (stream === undefined) return;
