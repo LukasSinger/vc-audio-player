@@ -25,6 +25,7 @@ interface QueueVideoItem {
 type QueueItem = QueueFileItem | QueueVideoItem;
 
 let playing: AudioResource<QueueItemMetadata> | null = null;
+let playingMetadata: QueueItemMetadata | null = null;
 const queue: QueueItem[] = [];
 
 export const get = () => {
@@ -39,8 +40,15 @@ export const getPlaying = () => {
 	return playing;
 };
 
-export const toString = (item: QueueItem | AudioResource<QueueItemMetadata>) => {
-	return `${item.metadata.title} — ${item.metadata.artist}`;
+export const getPlayingMetadata = () => {
+	return playingMetadata;
+};
+
+export const toString = (item: QueueItemMetadata | QueueItem | AudioResource<QueueItemMetadata>) => {
+	if (item) {
+		if (item["metadata"]) return `${item["metadata"].title} — ${item["metadata"].artist}`;
+		else if (item["title"] && item["artist"]) return `${item["title"]} — ${item["artist"]}`;
+	} else return "";
 };
 
 export const addFile = async (metadata: QueueItemMetadata, url: string) => {
@@ -54,6 +62,7 @@ export const addVideo = async (metadata: QueueItemMetadata, id: string) => {
 export const next = async () => {
 	playing = null;
 	const entry = queue.shift();
+	playingMetadata = entry.metadata;
 	let stream: Stream.Readable | undefined;
 	if (!entry) return;
 	try {
@@ -71,6 +80,7 @@ export const next = async () => {
 		throw new Error(error);
 	}
 	if (stream === undefined) return;
+	console.log("Creating audio resource");
 	const resource = createAudioResource(stream, {
 		metadata: entry.metadata
 	});
@@ -81,4 +91,5 @@ export const next = async () => {
 export const clear = () => {
 	queue.length = 0;
 	playing = null;
+	playingMetadata = null;
 };

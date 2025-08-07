@@ -15,6 +15,7 @@ export function joinVoice(channel: VoiceBasedChannel) {
 		while (queue.size() > 0 || queue.getPlaying()) {
 			try {
 				if (!player.checkPlayable()) {
+					console.log("Acquiring next in queue...");
 					const next = await queue.next();
 					console.log(next?.metadata);
 					if (next) player.play(next);
@@ -26,7 +27,7 @@ export function joinVoice(channel: VoiceBasedChannel) {
 			} catch (error) {
 				console.error("Playback failed!");
 				console.error(error);
-				channel.send(`There was a problem playing ${queue.toString(queue.getPlaying())}.`);
+				channel.send(`There was a problem playing ${queue.toString(queue.getPlayingMetadata())}.`);
 			}
 		}
 		try {
