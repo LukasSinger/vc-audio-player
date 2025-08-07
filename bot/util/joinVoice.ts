@@ -19,6 +19,7 @@ export function joinVoice(channel: VoiceBasedChannel) {
 					console.log(next?.metadata);
 					if (next) player.play(next);
 				}
+				await entersState(player, AudioPlayerStatus.Playing, 30000); // max 32-bit signed value
 				if (queue.getPlaying()) customStatus.showPlaying();
 				console.log("Waiting for playback to finish...");
 				await entersState(player, AudioPlayerStatus.Idle, 2147483647); // max 32-bit signed value
