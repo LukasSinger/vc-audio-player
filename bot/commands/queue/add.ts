@@ -149,9 +149,9 @@ export default {
 				metadata.title = playlistInfo.name;
 				metadata.artist = playlistInfo.artist.name;
 				if (playlistInfo.artist.artistId === null) {
-					interaction.editReply(`Added all items from "${metadata.title}" to queue.`);
+					interaction.editReply(`Added ${entries.length} items from "${metadata.title}" to queue.`);
 				} else {
-					interaction.editReply(`Added all items from "${metadata.title} — ${metadata.artist}" to queue.`);
+					interaction.editReply(`Added ${entries.length} items from "${metadata.title} — ${metadata.artist}" to queue.`);
 				}
 				break;
 			}
