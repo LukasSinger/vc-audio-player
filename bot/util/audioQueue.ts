@@ -1,7 +1,7 @@
 import https from "https";
-import ytdl from "@distube/ytdl-core";
+import Stream from "stream";
 import { type AudioResource, createAudioResource } from "@discordjs/voice";
-import type Stream from "stream";
+import { getStream } from "./getStream.ts";
 
 export interface QueueItemMetadata {
 	title: string;
@@ -10,8 +10,8 @@ export interface QueueItemMetadata {
 	format: string | null;
 }
 
-interface QueueURLItem {
-	type: "file" | "playlistVideo";
+interface QueueFileItem {
+	type: "file";
 	metadata: QueueItemMetadata;
 	url: string;
 }
@@ -19,13 +19,13 @@ interface QueueURLItem {
 interface QueueVideoItem {
 	type: "video";
 	metadata: QueueItemMetadata;
-	info: ytdl.videoInfo;
+	id: string;
 }
 
-const downloadOptions: ytdl.downloadOptions = { filter: "audioonly", liveBuffer: 2000 };
+type QueueItem = QueueFileItem | QueueVideoItem;
 
 let playing: AudioResource<QueueItemMetadata> | null = null;
-const queue: (QueueURLItem | QueueVideoItem)[] = [];
+const queue: QueueItem[] = [];
 
 export const get = () => {
 	return queue;
@@ -39,16 +39,16 @@ export const getPlaying = () => {
 	return playing;
 };
 
-export const toString = (item: QueueURLItem | QueueVideoItem | AudioResource<QueueItemMetadata>) => {
+export const toString = (item: QueueItem | AudioResource<QueueItemMetadata>) => {
 	return `${item.metadata.title} — ${item.metadata.artist}`;
 };
 
-export const addURL = async (type: QueueURLItem["type"], metadata: QueueItemMetadata, url: string) => {
-	queue.push({ type: type, url: url, metadata: metadata });
+export const addFile = async (metadata: QueueItemMetadata, url: string) => {
+	queue.push({ type: "file", url: url, metadata: metadata });
 };
 
-export const addVideo = async (metadata: QueueItemMetadata, info: ytdl.videoInfo) => {
-	queue.push({ type: "video", info: info, metadata: metadata });
+export const addVideo = async (metadata: QueueItemMetadata, id: string) => {
+	queue.push({ type: "video", id: id, metadata: metadata });
 };
 
 export const next = async () => {
@@ -56,27 +56,23 @@ export const next = async () => {
 	const entry = queue.shift();
 	let stream: Stream.Readable | undefined;
 	if (!entry) return;
-	if (entry.type === "file") {
-		// Adding a file
-		stream = await new Promise((resolve) => {
-			https.get(entry.url, async (res) => {
-				resolve(res);
+	try {
+		if (entry.type === "file") {
+			// Adding a file
+			stream = await new Promise((resolve) => {
+				https.get(entry.url, async (res) => {
+					resolve(res);
+				});
 			});
-		});
-	} else if (entry.type === "video") {
-		// Adding a YouTube video (already retrieved download info)
-		stream = ytdl.downloadFromInfo(entry.info, downloadOptions);
-	} else if (entry.type === "playlistVideo") {
-		// Adding a YouTube video (need to retrieve download info)
-		try {
-			const info = await ytdl.getInfo(entry.url);
-			stream = ytdl.downloadFromInfo(info, downloadOptions);
-		} catch {
-			console.error("Download failed (could be unavailable video)");
-			return;
+		} else if (entry.type === "video") {
+			stream = await getStream(entry.id);
 		}
+	} catch (error) {
+		console.error("Download failed (could be unavailable video)");
+		console.error(error);
+		throw new Error(error);
 	}
-	if (!stream) return;
+	if (stream === undefined) return;
 	const resource = createAudioResource(stream, {
 		metadata: entry.metadata
 	});

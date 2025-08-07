@@ -9,13 +9,15 @@ import {
 import { escapeMarkdown } from "@discordjs/formatters";
 import { getVoiceConnection } from "@discordjs/voice";
 import ytMusic, { type AlbumDetailed, type PlaylistDetailed, type SongDetailed, type VideoDetailed } from "ytmusic-api";
-import ytdl from "@distube/ytdl-core";
+import { Innertube, UniversalCache } from "youtubei.js";
 import * as queue from "../../util/audioQueue.ts";
 import * as customStatus from "../../util/customStatus.ts";
 import { joinVoice } from "../../util/joinVoice.ts";
 
 const yt = new ytMusic();
 yt.initialize();
+
+const innertube = await Innertube.create({ cache: new UniversalCache(false) });
 
 export default {
 	metadata: new SlashCommandBuilder()
@@ -81,9 +83,11 @@ export default {
 					// Also make space for ellipsis
 					displayName = displayName.slice(0, 100 - 3 - 3 - displayArtist.length) + "...";
 				}
+				let videoId: string;
+				if (el.videoId) videoId = "https://www.youtube.com/watch?v=" + el.videoId;
 				return {
 					name: `${displayName} — ${displayArtist}`,
-					value: el.videoId || el.albumId || el.playlistId
+					value: videoId || el.albumId || el.playlistId
 				};
 			});
 			await interaction.respond(results);
@@ -103,15 +107,17 @@ export default {
 			case "youtube": {
 				let path = interaction.options.getString("search") || "";
 				try {
-					if (!ytdl.validateID(path)) {
-						path = (await getSearchResults(path))[0].videoId;
+					// If the user force-entered a non-URL, resolve to the top result
+					if (!(path.startsWith("http") || path.startsWith("youtube.com"))) {
+						path = "https://www.youtube.com/watch?v=" + (await getSearchResults(path))[0].videoId;
 					}
-					const data = await ytdl.getInfo(path);
+					const videoId = URL.parse(path).searchParams.get("v");
+					const data = await innertube.getBasicInfo(videoId);
 					hasValidData = true;
-					metadata.title = escapeMarkdown(data.videoDetails.title) || metadata.title;
-					metadata.artist = escapeMarkdown(data.videoDetails.ownerChannelName.replace(" - Topic", "")) || metadata.artist;
-					metadata.duration = Number(data.videoDetails.lengthSeconds);
-					queue.addVideo(metadata, data);
+					metadata.title = escapeMarkdown(data.basic_info.title) || metadata.title;
+					metadata.artist = escapeMarkdown(data.basic_info.channel.name.replace(" - Topic", "")) || metadata.artist;
+					metadata.duration = Number(data.basic_info.duration);
+					queue.addVideo(metadata, videoId);
 					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
 					console.error(err);
@@ -134,8 +140,7 @@ export default {
 					entries = await getPlaylistContents(path);
 				}
 				for (const entry of entries) {
-					queue.addURL(
-						"playlistVideo",
+					queue.addVideo(
 						{
 							title: entry.name,
 							artist: entry.artist.name.replace(" - Topic", ""),
@@ -158,12 +163,11 @@ export default {
 			case "file": {
 				const path = interaction.options.getAttachment("file")?.url || "";
 				try {
-					const data = path;
 					const output = await getMetadata(path);
 					metadata.title = output.format.tags?.title || metadata.title;
 					metadata.artist = output.format.tags?.artist || metadata.artist;
 					metadata.duration = output.format.duration;
-					queue.addURL("file", metadata, data);
+					queue.addFile(metadata, path);
 					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
 				} catch (err) {
 					hasValidData = false;
