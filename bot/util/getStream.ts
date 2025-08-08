@@ -23,11 +23,7 @@ interface StreamResults {
 export async function getStream(videoId: string) {
 	try {
 		const { streamResults } = await createSabrStream(videoId, {
-			preferWebM: true,
-			preferOpus: true,
-			videoQuality: "720p",
-			audioQuality: "AUDIO_QUALITY_MEDIUM",
-			enabledTrackTypes: EnabledTrackTypes.VIDEO_AND_AUDIO
+			enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY
 		});
 		return Readable.fromWeb(streamResults.audioStream);
 	} catch (error) {
