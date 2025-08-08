@@ -62,9 +62,9 @@ export const addVideo = async (metadata: QueueItemMetadata, id: string) => {
 export const next = async () => {
 	playing = null;
 	const entry = queue.shift();
+	if (!entry) return;
 	playingMetadata = entry.metadata;
 	let stream: Stream.Readable | undefined;
-	if (!entry) return;
 	try {
 		if (entry.type === "file") {
 			// Adding a file
