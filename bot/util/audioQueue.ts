@@ -2,6 +2,7 @@ import https from "https";
 import Stream from "stream";
 import { type AudioResource, createAudioResource } from "@discordjs/voice";
 import { getStream } from "./getStream.ts";
+import * as metadata from "./metadata.ts";
 
 export interface QueueItemMetadata {
 	title: string;
@@ -44,12 +45,10 @@ export const getPlayingMetadata = () => {
 	return playingMetadata;
 };
 
-export const toString = (item: QueueItemMetadata | QueueItem | AudioResource<QueueItemMetadata>) => {
-	if (item) {
-		if (item["metadata"]) return `${item["metadata"].title} — ${item["metadata"].artist}`;
-		else if (item["title"] && item["artist"]) return `${item["title"]} — ${item["artist"]}`;
-	} else return "";
-};
+export function toString(item: QueueItem | AudioResource<QueueItemMetadata>) {
+	if (item?.metadata) return metadata.toString(item.metadata);
+	else return "";
+}
 
 export const addFile = async (metadata: QueueItemMetadata, url: string) => {
 	queue.push({ type: "file", url: url, metadata: metadata });

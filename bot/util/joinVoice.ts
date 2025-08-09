@@ -3,6 +3,7 @@ import { AudioPlayerStatus, VoiceConnectionStatus, entersState, joinVoiceChannel
 import { player } from "./audioPlayer.ts";
 import * as queue from "./audioQueue.ts";
 import * as customStatus from "./customStatus.ts";
+import { toString } from "./metadata.ts";
 
 export function joinVoice(channel: VoiceBasedChannel) {
 	const connection = joinVoiceChannel({
@@ -28,7 +29,7 @@ export function joinVoice(channel: VoiceBasedChannel) {
 			} catch (error) {
 				console.error("Playback failed!");
 				console.error(error);
-				channel.send(`There was a problem playing ${queue.toString(queue.getPlayingMetadata())}.`);
+				channel.send(`There was a problem playing ${toString(queue.getPlayingMetadata())}.`);
 			}
 		}
 		try {

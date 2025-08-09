@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
 	type AutocompleteInteraction,
 	type ChatInputCommandInteraction,
@@ -13,6 +12,7 @@ import { Innertube, UniversalCache } from "youtubei.js";
 import * as queue from "../../util/audioQueue.ts";
 import * as customStatus from "../../util/customStatus.ts";
 import { joinVoice } from "../../util/joinVoice.ts";
+import { getFileMetadata, toString } from "../../util/metadata.ts";
 
 const yt = new ytMusic();
 yt.initialize();
@@ -86,7 +86,7 @@ export default {
 				let videoId: string;
 				if (el.videoId) videoId = "https://www.youtube.com/watch?v=" + el.videoId;
 				return {
-					name: `${displayName} — ${displayArtist}`,
+					name: toString({ title: displayName, artist: displayArtist }),
 					value: videoId || el.albumId || el.playlistId
 				};
 			});
@@ -97,8 +97,8 @@ export default {
 		// This relies on network requests, so give as much time as needed
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		const metadata = {
-			title: "Unknown",
-			artist: "Unknown",
+			title: "",
+			artist: "",
 			duration: 0,
 			format: null
 		};
@@ -118,7 +118,7 @@ export default {
 					metadata.artist = escapeMarkdown(data.basic_info.channel.name.replace(" - Topic", "")) || metadata.artist;
 					metadata.duration = Number(data.basic_info.duration);
 					queue.addVideo(metadata, videoId);
-					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
+					interaction.editReply(`Added "${toString(metadata)}" to queue.`);
 				} catch (err) {
 					console.error(err);
 				}
@@ -154,21 +154,28 @@ export default {
 				metadata.title = playlistInfo.name;
 				metadata.artist = playlistInfo.artist.name;
 				if (playlistInfo.artist.artistId === null) {
-					interaction.editReply(`Added ${entries.length} items from "${metadata.title}" to queue.`);
+					interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
 				} else {
-					interaction.editReply(`Added ${entries.length} items from "${metadata.title} — ${metadata.artist}" to queue.`);
+					interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
 				}
 				break;
 			}
 			case "file": {
-				const path = interaction.options.getAttachment("file")?.url || "";
+				const file = interaction.options.getAttachment("file", true);
 				try {
-					const output = await getMetadata(path);
-					metadata.title = output.format.tags?.title || metadata.title;
-					metadata.artist = output.format.tags?.artist || metadata.artist;
-					metadata.duration = output.format.duration;
-					queue.addFile(metadata, path);
-					interaction.editReply(`Added "${metadata.title} — ${metadata.artist}" to queue.`);
+					metadata.title = file.title || file.name;
+					metadata.duration = file.duration;
+					const fileMetadata = await getFileMetadata(file);
+					if (fileMetadata) {
+						metadata.title = fileMetadata.title || metadata.title;
+						metadata.artist = fileMetadata.artist || metadata.artist;
+					}
+					if (!file.contentType.startsWith("audio") && !file.contentType.startsWith("video")) {
+						interaction.editReply(`"${file.title || file.name}" isn't in a supported file format.`);
+						return;
+					}
+					queue.addFile(metadata, file?.url);
+					interaction.editReply(`Added "${toString(metadata)}" to queue.`);
 				} catch (err) {
 					hasValidData = false;
 					console.error(err);
@@ -229,21 +236,4 @@ async function getPlaylistContents(path: string): Promise<SongDetailed[] | Video
 			{ cause: "albumPlaylist" }
 		);
 	} else return [];
-}
-
-async function getMetadata(path: string) {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	return new Promise<any>((resolve) => {
-		let metadata = "";
-		const ffprobe = spawn("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", path]);
-		ffprobe.stdout.on("data", (data) => {
-			metadata += data;
-		});
-		ffprobe.stderr.on("data", (data) => {
-			console.error(`${data}`);
-		});
-		ffprobe.on("close", () => {
-			resolve(JSON.parse(metadata));
-		});
-	});
 }
