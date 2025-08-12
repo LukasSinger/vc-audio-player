@@ -57,7 +57,7 @@ export const next = async () => {
 	if (!entry) return;
 	playingMetadata = entry.metadata;
 	let stream: Stream.Readable | undefined;
-	let gain = entry.metadata.gain || -7;
+	if (entry.metadata.gain === undefined) entry.metadata.gain = -7;
 	try {
 		if (entry.type === "file") {
 			// Adding a file
@@ -69,7 +69,7 @@ export const next = async () => {
 		} else if (entry.type === "video") {
 			const streamData = await getStream(entry.id);
 			stream = streamData.stream;
-			if (streamData.gain) gain = streamData.gain;
+			if (streamData.gain) entry.metadata.gain = streamData.gain;
 		}
 	} catch (error) {
 		throw new Error(error);
@@ -78,9 +78,9 @@ export const next = async () => {
 	console.log("Creating audio resource");
 	const resource = createAudioResource(stream, {
 		metadata: entry.metadata,
-		inlineVolume: gain !== 0
+		inlineVolume: entry.metadata.gain !== 0
 	});
-	resource.volume?.setVolumeDecibels(gain);
+	resource.volume?.setVolumeDecibels(entry.metadata.gain);
 	playing = resource;
 	return resource;
 };
