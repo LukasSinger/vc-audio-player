@@ -4,29 +4,22 @@ import { type AudioResource, createAudioResource } from "@discordjs/voice";
 import { getStream } from "./getStream.ts";
 import * as metadata from "./metadata.ts";
 
-export interface QueueItemMetadata {
-	title: string;
-	artist: string;
-	duration: number;
-	format: string | null;
-}
-
 interface QueueFileItem {
 	type: "file";
-	metadata: QueueItemMetadata;
+	metadata: metadata.Item;
 	url: string;
 }
 
 interface QueueVideoItem {
 	type: "video";
-	metadata: QueueItemMetadata;
+	metadata: metadata.Item;
 	id: string;
 }
 
 type QueueItem = QueueFileItem | QueueVideoItem;
 
-let playing: AudioResource<QueueItemMetadata> | null = null;
-let playingMetadata: QueueItemMetadata | null = null;
+let playing: AudioResource<metadata.Item> | null = null;
+let playingMetadata: metadata.Item | null = null;
 const queue: QueueItem[] = [];
 
 export const get = () => {
@@ -45,16 +38,16 @@ export const getPlayingMetadata = () => {
 	return playingMetadata;
 };
 
-export function toString(item: QueueItem | AudioResource<QueueItemMetadata>) {
+export function toString(item: QueueItem | AudioResource<metadata.Item>) {
 	if (item?.metadata) return metadata.toString(item.metadata);
 	else return "";
 }
 
-export const addFile = async (metadata: QueueItemMetadata, url: string) => {
+export const addFile = async (metadata: metadata.Item, url: string) => {
 	queue.push({ type: "file", url: url, metadata: metadata });
 };
 
-export const addVideo = async (metadata: QueueItemMetadata, id: string) => {
+export const addVideo = async (metadata: metadata.Item, id: string) => {
 	queue.push({ type: "video", id: id, metadata: metadata });
 };
 
@@ -64,7 +57,7 @@ export const next = async () => {
 	if (!entry) return;
 	playingMetadata = entry.metadata;
 	let stream: Stream.Readable | undefined;
-	let gain = -10; // if no gain info is available
+	let gain = entry.metadata.gain || -7;
 	try {
 		if (entry.type === "file") {
 			// Adding a file
@@ -85,7 +78,7 @@ export const next = async () => {
 	console.log("Creating audio resource");
 	const resource = createAudioResource(stream, {
 		metadata: entry.metadata,
-		inlineVolume: entry.type === "video"
+		inlineVolume: gain !== 0
 	});
 	resource.volume?.setVolumeDecibels(gain);
 	playing = resource;

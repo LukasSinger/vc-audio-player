@@ -12,7 +12,7 @@ import { Innertube, UniversalCache } from "youtubei.js";
 import * as queue from "../../util/audioQueue.ts";
 import * as customStatus from "../../util/customStatus.ts";
 import { joinVoice } from "../../util/joinVoice.ts";
-import { getFileMetadata, toString } from "../../util/metadata.ts";
+import { getFileMetadata, toString, type Item } from "../../util/metadata.ts";
 
 const yt = new ytMusic();
 yt.initialize();
@@ -96,11 +96,12 @@ export default {
 	async execute(interaction: ChatInputCommandInteraction) {
 		// This relies on network requests, so give as much time as needed
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-		const metadata = {
+		const metadata: Item = {
 			title: "",
 			artist: "",
 			duration: 0,
-			format: null
+			format: null,
+			gain: undefined
 		};
 		let hasValidData = true;
 		switch (interaction.options.getSubcommand()) {
@@ -145,7 +146,8 @@ export default {
 							title: entry.name,
 							artist: entry.artist.name.replace(" - Topic", ""),
 							duration: entry.duration || 0,
-							format: null
+							format: null,
+							gain: undefined
 						},
 						entry.videoId
 					);
@@ -169,6 +171,7 @@ export default {
 					if (fileMetadata) {
 						metadata.title = fileMetadata.title || metadata.title;
 						metadata.artist = fileMetadata.artist || metadata.artist;
+						metadata.gain = fileMetadata.gain;
 					}
 					if (!file.contentType.startsWith("audio") && !file.contentType.startsWith("video")) {
 						interaction.editReply(`"${file.title || file.name}" isn't in a supported file format.`);
