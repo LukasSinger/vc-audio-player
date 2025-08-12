@@ -1,14 +1,38 @@
 // Based on https://github.com/LuanRT/googlevideo/blob/9a0572263fb8f08c6fa7fa9f65ba9a582f66b2f9/examples/downloader/main.ts
 
 import { Readable } from "stream";
-import Innertube, { Constants, type IPlayerResponse, UniversalCache, YTNodes } from "youtubei.js";
-import type { SabrFormat } from "googlevideo/shared-types";
+import Innertube, { Constants, type IPlayerResponse, type Misc, UniversalCache, YTNodes } from "youtubei.js";
 import type { ReloadPlaybackContext } from "googlevideo/protos";
 import { SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
-import { EnabledTrackTypes, buildSabrFormat } from "googlevideo/utils";
+import { EnabledTrackTypes } from "googlevideo/utils";
 
 import { BG, type BgConfig } from "bgutils-js";
 import { JSDOM } from "jsdom";
+
+interface SabrFormat {
+	itag: number;
+	lastModified: number;
+	xtags?: string;
+	width?: number;
+	height?: number;
+	contentLength?: number;
+	audioTrackId?: string;
+	mimeType?: string;
+	isDrc?: boolean;
+	quality?: string;
+	qualityLabel?: string;
+	averageBitrate?: number;
+	bitrate: number;
+	audioQuality?: string;
+	loudnessDb?: number;
+	approxDurationMs: number;
+	language?: string | null;
+	isDubbed?: boolean;
+	isAutoDubbed?: boolean;
+	isDescriptive?: boolean;
+	isSecondary?: boolean;
+	isOriginal?: boolean;
+}
 
 interface StreamResults {
 	videoStream: ReadableStream;
@@ -25,7 +49,10 @@ export async function getStream(videoId: string) {
 		const { streamResults } = await createSabrStream(videoId, {
 			enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY
 		});
-		return Readable.fromWeb(streamResults.audioStream);
+		const loudnessDb = streamResults.selectedFormats.audioFormat.loudnessDb;
+		let gain: number;
+		if (loudnessDb) gain = -loudnessDb - 4;
+		return { stream: Readable.fromWeb(streamResults.audioStream), gain: gain };
 	} catch (error) {
 		console.error("A YouTube.js error occurred.");
 		throw new Error(error);
@@ -128,6 +155,35 @@ export async function createSabrStream(
 			selectedFormats,
 			videoTitle
 		}
+	};
+}
+
+function buildSabrFormat(formatStream: Misc.Format): SabrFormat {
+	return {
+		itag: formatStream.itag,
+		lastModified: parseInt(formatStream.last_modified_ms || String(formatStream.last_modified) || "0"),
+		xtags: formatStream.xtags,
+		width: formatStream.width,
+		height: formatStream.height,
+		mimeType: formatStream.mime_type,
+		audioQuality: formatStream.audio_quality,
+		bitrate: formatStream.bitrate,
+		averageBitrate: formatStream.average_bitrate,
+		quality: formatStream.quality,
+		qualityLabel: formatStream.quality_label,
+		audioTrackId: formatStream.audio_track?.id,
+		approxDurationMs: formatStream.approx_duration_ms,
+		contentLength: formatStream.content_length,
+		loudnessDb: formatStream.loudness_db,
+
+		// YouTube.js-specific properties.
+		isDrc: formatStream.is_drc,
+		isAutoDubbed: formatStream.is_auto_dubbed,
+		isDescriptive: formatStream.is_descriptive,
+		isDubbed: formatStream.is_dubbed,
+		language: formatStream.language,
+		isOriginal: formatStream.is_original,
+		isSecondary: formatStream.is_secondary
 	};
 }
 
