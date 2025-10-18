@@ -1,7 +1,8 @@
-// Based on https://github.com/LuanRT/googlevideo/blob/9a0572263fb8f08c6fa7fa9f65ba9a582f66b2f9/examples/downloader/main.ts
+// Based on https://github.com/LuanRT/googlevideo/tree/f2b87517c5a7835a60a1d976b2b4b8eab397ea14/examples/downloader/utils
 
 import { Readable } from "stream";
-import Innertube, { Constants, type IPlayerResponse, type Misc, UniversalCache, YTNodes } from "youtubei.js";
+import Innertube, { Constants, Platform, UniversalCache, YTNodes } from "youtubei.js";
+import type { IPlayerResponse, Misc, Types } from "youtubei.js";
 import type { ReloadPlaybackContext } from "googlevideo/protos";
 import { SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
 import { EnabledTrackTypes } from "googlevideo/utils";
@@ -11,7 +12,7 @@ import { JSDOM } from "jsdom";
 
 interface SabrFormat {
 	itag: number;
-	lastModified: number;
+	lastModified: string;
 	xtags?: string;
 	width?: number;
 	height?: number;
@@ -43,6 +44,22 @@ interface StreamResults {
 	};
 	videoTitle: string;
 }
+
+Platform.shim.eval = async (data: Types.BuildScriptResult, env: Record<string, Types.VMPrimative>) => {
+	const properties = [];
+
+	if (env.n) {
+		properties.push(`n: exportedVars.nFunction("${env.n}")`);
+	}
+
+	if (env.sig) {
+		properties.push(`sig: exportedVars.sigFunction("${env.sig}")`);
+	}
+
+	const code = `${data.output}\nreturn { ${properties.join(", ")} }`;
+
+	return new Function(code)();
+};
 
 export async function getStream(videoId: string) {
 	try {
@@ -77,7 +94,7 @@ async function makePlayerRequest(
 				vis: 0,
 				splay: false,
 				lactMilliseconds: "-1",
-				signatureTimestamp: innertube.session.player?.sts
+				signatureTimestamp: innertube.session.player?.signature_timestamp
 			}
 		},
 		contentCheckOk: true,
@@ -101,15 +118,15 @@ export async function createSabrStream(
 	innertube: Innertube;
 	streamResults: StreamResults;
 }> {
-	const innertube = await Innertube.create({ cache: new UniversalCache(true) });
-	const webPoTokenResult = await generateWebPoToken(innertube.session.context.client.visitorData || "");
+	const innertube = await Innertube.create({ cache: new UniversalCache(false) });
+	const webPoTokenResult = await generateWebPoToken(videoId);
 
 	// Get video metadata.
 	const playerResponse = await makePlayerRequest(innertube, videoId);
 	const videoTitle = playerResponse.video_details?.title || "Unknown Video";
 
 	// Now get the streaming information.
-	const serverAbrStreamingUrl = innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
+	const serverAbrStreamingUrl = await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
 	const videoPlaybackUstreamerConfig =
 		playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
 
@@ -135,7 +152,7 @@ export async function createSabrStream(
 	serverAbrStream.on("reloadPlayerResponse", async (reloadPlaybackContext) => {
 		const playerResponse = await makePlayerRequest(innertube, videoId, reloadPlaybackContext);
 
-		const serverAbrStreamingUrl = innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
+		const serverAbrStreamingUrl = await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
 		const videoPlaybackUstreamerConfig =
 			playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
 
@@ -161,7 +178,7 @@ export async function createSabrStream(
 function buildSabrFormat(formatStream: Misc.Format): SabrFormat {
 	return {
 		itag: formatStream.itag,
-		lastModified: parseInt(formatStream.last_modified_ms || String(formatStream.last_modified) || "0"),
+		lastModified: formatStream.last_modified_ms || String(formatStream.last_modified) || "0",
 		xtags: formatStream.xtags,
 		width: formatStream.width,
 		height: formatStream.height,
@@ -187,10 +204,10 @@ function buildSabrFormat(formatStream: Misc.Format): SabrFormat {
 	};
 }
 
-async function generateWebPoToken(visitorData: string) {
+async function generateWebPoToken(contentBinding: string) {
 	const requestKey = "O43z0dpjhgX20SCx4KAo";
 
-	if (!visitorData) throw new Error("Could not get visitor data");
+	if (!contentBinding) throw new Error("Could not get visitor data");
 
 	const dom = new JSDOM();
 
@@ -202,7 +219,7 @@ async function generateWebPoToken(visitorData: string) {
 	const bgConfig: BgConfig = {
 		fetch: (input: string | URL | globalThis.Request, init?: RequestInit) => fetch(input, init),
 		globalObj: globalThis,
-		identifier: visitorData,
+		identifier: contentBinding,
 		requestKey
 	};
 
@@ -222,10 +239,10 @@ async function generateWebPoToken(visitorData: string) {
 		bgConfig
 	});
 
-	const placeholderPoToken = BG.PoToken.generatePlaceholder(visitorData);
+	const placeholderPoToken = BG.PoToken.generatePlaceholder(contentBinding);
 
 	return {
-		visitorData,
+		visitorData: contentBinding,
 		placeholderPoToken,
 		poToken: poTokenResult.poToken
 	};
