@@ -15,7 +15,8 @@ import { joinVoice } from "../../util/joinVoice.ts";
 import { getFileMetadata, toString, type Item } from "../../util/metadata.ts";
 
 const yt = new ytMusic();
-yt.initialize();
+let ytInitialized = false;
+await initYt();
 
 const innertube = await Innertube.create({ cache: new UniversalCache(false) });
 
@@ -59,6 +60,9 @@ export default {
 				)
 		),
 	async autocomplete(interaction: AutocompleteInteraction) {
+		await initYt();
+		if (!ytInitialized) return; // need API for autocomplete to function
+
 		const query = interaction.options.getString("search") || "";
 		if (query.length > 1) {
 			let entries;
@@ -103,13 +107,15 @@ export default {
 			format: null,
 			gain: undefined
 		};
-		let hasValidData = true;
+		let hasValidData = false;
 		switch (interaction.options.getSubcommand()) {
 			case "youtube": {
 				let path = interaction.options.getString("search") || "";
 				try {
 					// If the user force-entered a non-URL, resolve to the top result
 					if (!(path.startsWith("http") || path.startsWith("youtube.com"))) {
+						await initYt();
+						if (!ytInitialized) throw new Error(); // need API to get a video ID
 						path = "https://www.youtube.com/watch?v=" + (await getSearchResults(path))[0].videoId;
 					}
 					const videoId = URL.parse(path).searchParams.get("v");
@@ -126,39 +132,47 @@ export default {
 				break;
 			}
 			case "playlist": {
-				let path = interaction.options.getString("search") || "";
-				const parsedPath = await parsePlaylistURL(path);
-				let entries: (SongDetailed | VideoDetailed)[];
 				try {
-					entries = await getPlaylistContents(parsedPath);
-				} catch (err) {
-					if (err.cause === "albumPlaylist") {
-						await interaction.editReply(err.message);
-						return;
+					await initYt();
+					if (!ytInitialized) throw new Error(); // need API to get playlist items
+
+					let path = interaction.options.getString("search") || "";
+					const parsedPath = await parsePlaylistURL(path);
+					let entries: (SongDetailed | VideoDetailed)[];
+					try {
+						entries = await getPlaylistContents(parsedPath);
+					} catch (err) {
+						if (err.cause === "albumPlaylist") {
+							await interaction.editReply(err.message);
+							return;
+						}
+						const firstEntry = (await getPlaylistResults(path))[0];
+						path = firstEntry.type === "ALBUM" ? firstEntry.albumId : firstEntry.playlistId;
+						entries = await getPlaylistContents(path);
 					}
-					const firstEntry = (await getPlaylistResults(path))[0];
-					path = firstEntry.type === "ALBUM" ? firstEntry.albumId : firstEntry.playlistId;
-					entries = await getPlaylistContents(path);
-				}
-				for (const entry of entries) {
-					queue.addVideo(
-						{
-							title: entry.name,
-							artist: entry.artist.name.replace(" - Topic", ""),
-							duration: entry.duration || 0,
-							format: null,
-							gain: undefined
-						},
-						entry.videoId
-					);
-				}
-				const playlistInfo = await yt.getPlaylist(parsedPath);
-				metadata.title = playlistInfo.name;
-				metadata.artist = playlistInfo.artist.name;
-				if (playlistInfo.artist.artistId === null) {
-					interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
-				} else {
-					interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
+					for (const entry of entries) {
+						queue.addVideo(
+							{
+								title: entry.name,
+								artist: entry.artist.name.replace(" - Topic", ""),
+								duration: entry.duration || 0,
+								format: null,
+								gain: undefined
+							},
+							entry.videoId
+						);
+					}
+					const playlistInfo = await yt.getPlaylist(parsedPath);
+					hasValidData = true;
+					metadata.title = playlistInfo.name;
+					metadata.artist = playlistInfo.artist.name;
+					if (playlistInfo.artist.artistId === null) {
+						interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
+					} else {
+						interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
+					}
+				} catch (err) {
+					console.error(err);
 				}
 				break;
 			}
@@ -177,6 +191,7 @@ export default {
 						interaction.editReply(`"${file.title || file.name}" isn't in a supported file format.`);
 						return;
 					}
+					hasValidData = true;
 					queue.addFile(metadata, file?.url);
 					interaction.editReply(`Added "${toString(metadata)}" to queue.`);
 				} catch (err) {
@@ -206,6 +221,16 @@ export default {
 		}
 	}
 };
+
+async function initYt() {
+	if (ytInitialized) return;
+	try {
+		await yt.initialize();
+		ytInitialized = true;
+	} catch {
+		console.error("Couldn't connect to YouTube Music API.");
+	}
+}
 
 async function getSearchResults(query: string): Promise<(SongDetailed | VideoDetailed)[]> {
 	const entries = await Promise.all([yt.searchSongs(query), yt.searchVideos(query)]);
