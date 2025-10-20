@@ -24,7 +24,7 @@ export default {
 				if (channel?.members.size == 1 && cid == oldState.channel?.id) {
 					// Disconnect if the bot is the only one left
 					connection?.destroy();
-					customStatus.showPaused();
+					if (queue.size() > 0 || player.checkPlayable()) customStatus.showPaused();
 				}
 			}
 		}

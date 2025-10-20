@@ -1,26 +1,35 @@
 import { type VoiceBasedChannel } from "discord.js";
-import { AudioPlayerStatus, VoiceConnectionStatus, entersState, joinVoiceChannel } from "@discordjs/voice";
+import { AudioPlayerStatus, type VoiceConnection, VoiceConnectionStatus, entersState, joinVoiceChannel } from "@discordjs/voice";
 import { player } from "./audioPlayer.ts";
 import * as queue from "./audioQueue.ts";
 import * as customStatus from "./customStatus.ts";
 import { toString } from "./metadata.ts";
 
-export function joinVoice(channel: VoiceBasedChannel) {
-	const connection = joinVoiceChannel({
-		channelId: channel.id,
-		guildId: channel.guild.id,
-		adapterCreator: channel.guild.voiceAdapterCreator
-	});
-	connection.once(VoiceConnectionStatus.Ready, async () => {
+let connection: VoiceConnection;
+
+export async function joinVoice(channel: VoiceBasedChannel) {
+	if (!connection || connection.state.status === VoiceConnectionStatus.Destroyed) {
+		connection = joinVoiceChannel({
+			channelId: channel.id,
+			guildId: channel.guild.id,
+			adapterCreator: channel.guild.voiceAdapterCreator
+		});
+		await new Promise<void>((resolve) => connection.once(VoiceConnectionStatus.Ready, () => resolve()));
 		connection.subscribe(player);
+	}
+	if (!queue.getPlayingMetadata()) {
 		while (queue.size() > 0 || queue.getPlaying()) {
 			try {
 				if (!player.checkPlayable()) {
-					console.log("Acquiring next in queue...");
-					const next = await queue.next();
-					console.log(next?.metadata);
-					if (next) player.play(next);
-					else break;
+					if (queue.size() > 0) {
+						console.log("Acquiring next in queue...");
+						const next = await queue.next();
+						console.log(next.metadata);
+						player.play(next);
+					} else {
+						console.log("Finished queue.");
+						break;
+					}
 				}
 				await entersState(player, AudioPlayerStatus.Playing, 30000); // max 32-bit signed value
 				if (queue.getPlaying()) customStatus.showPlaying();
@@ -32,11 +41,7 @@ export function joinVoice(channel: VoiceBasedChannel) {
 				channel.send(`There was a problem playing ${toString(queue.getPlayingMetadata())}.`);
 			}
 		}
-		try {
-			connection.destroy();
-		} catch (err) {
-			console.error(err);
-		}
+		queue.clear();
 		customStatus.showEmpty();
-	});
+	}
 }

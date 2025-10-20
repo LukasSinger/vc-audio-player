@@ -6,7 +6,6 @@ import {
 	SlashCommandBuilder
 } from "discord.js";
 import { escapeMarkdown } from "@discordjs/formatters";
-import { getVoiceConnection } from "@discordjs/voice";
 import ytMusic, { type AlbumDetailed, type PlaylistDetailed, type SongDetailed, type VideoDetailed } from "ytmusic-api";
 import { Innertube, UniversalCache } from "youtubei.js";
 import * as queue from "../../util/audioQueue.ts";
@@ -206,13 +205,13 @@ export default {
 			}
 		}
 		if (hasValidData) {
-			if (interaction.guildId && !getVoiceConnection(interaction.guildId)) {
+			if (interaction.guildId && !queue.getPlayingMetadata()) {
 				const member = interaction.member as GuildMember;
 				const channel = member.voice.channel;
 				if (channel) {
 					customStatus.showLoading();
 					joinVoice(channel);
-				} else if (!queue.getPlaying()) {
+				} else {
 					customStatus.showQueued();
 				}
 			}
