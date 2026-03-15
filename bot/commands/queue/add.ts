@@ -112,7 +112,8 @@ export default {
 				let path = interaction.options.getString("search") || "";
 				try {
 					// If the user force-entered a non-URL, resolve to the top result
-					if (!(path.startsWith("http") || path.startsWith("youtube.com"))) {
+					const pathURL = URL.parse(path)
+					if (pathURL === null || !pathURL.hostname.includes("youtube.com")) {
 						await initYt();
 						if (!ytInitialized) throw new Error(); // need API to get a video ID
 						path = "https://www.youtube.com/watch?v=" + (await getSearchResults(path))[0].videoId;
