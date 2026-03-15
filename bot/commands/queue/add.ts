@@ -6,16 +6,11 @@ import {
 	SlashCommandBuilder
 } from "discord.js";
 import { escapeMarkdown } from "@discordjs/formatters";
-import ytMusic, { type AlbumDetailed, type PlaylistDetailed, type SongDetailed, type VideoDetailed } from "ytmusic-api";
-import { Innertube, UniversalCache } from "youtubei.js";
+import { Innertube, UniversalCache, YTNodes } from "youtubei.js";
 import * as queue from "../../util/audioQueue.ts";
 import * as customStatus from "../../util/customStatus.ts";
 import { joinVoice } from "../../util/joinVoice.ts";
 import { getFileMetadata, toString, type Item } from "../../util/metadata.ts";
-
-const yt = new ytMusic();
-let ytInitialized = false;
-await initYt();
 
 const innertube = await Innertube.create({ cache: new UniversalCache(false) });
 
@@ -59,12 +54,10 @@ export default {
 				)
 		),
 	async autocomplete(interaction: AutocompleteInteraction) {
-		await initYt();
-		if (!ytInitialized) return; // need API for autocomplete to function
-
 		const query = interaction.options.getString("search") || "";
 		if (query.length > 1) {
-			let entries;
+			let entries: YTNodes.MusicResponsiveListItem[];
+			let isPlaylist = false;
 			switch (interaction.options.getSubcommand()) {
 				case "youtube": {
 					entries = await getSearchResults(query);
@@ -72,25 +65,27 @@ export default {
 				}
 				case "playlist": {
 					entries = await getPlaylistResults(query);
+					isPlaylist = true;
 					break;
 				}
 				default: {
 					console.error("Unknown autocomplete interaction.");
+					return;
 				}
 			}
 			const results = entries.map((el) => {
-				const displayArtist = el.artist.name.replace(" - Topic", "");
-				let displayName = el.name;
+				const displayArtist = printArtists(el);
+				let displayName = el.title;
 				// Make space for separator and channel name
 				if (displayName.length > 100 - 3 - displayArtist.length) {
 					// Also make space for ellipsis
 					displayName = displayName.slice(0, 100 - 3 - 3 - displayArtist.length) + "...";
 				}
 				let videoId: string;
-				if (el.videoId) videoId = "https://www.youtube.com/watch?v=" + el.videoId;
+				if (!isPlaylist) videoId = "https://www.youtube.com/watch?v=" + el.id;
 				return {
 					name: toString({ title: displayName, artist: displayArtist }),
-					value: videoId || el.albumId || el.playlistId
+					value: videoId || el.id
 				};
 			});
 			await interaction.respond(results);
@@ -111,19 +106,22 @@ export default {
 			case "youtube": {
 				let path = interaction.options.getString("search") || "";
 				try {
-					// If the user force-entered a non-URL, resolve to the top result
-					const pathURL = URL.parse(path)
+					const pathURL = URL.parse(path);
+					const videoId = pathURL.searchParams.get("v");
 					if (pathURL === null || !pathURL.hostname.includes("youtube.com")) {
-						await initYt();
-						if (!ytInitialized) throw new Error(); // need API to get a video ID
-						path = "https://www.youtube.com/watch?v=" + (await getSearchResults(path))[0].videoId;
+						// If the user force-entered a non-URL, resolve to the top result
+						const result = (await getSearchResults(path))[0];
+						path = "https://www.youtube.com/watch?v=" + result.id;
+						metadata.title = escapeMarkdown(result.title) || metadata.title;
+						metadata.artist = escapeMarkdown(printArtists(result)) || metadata.artist;
+						metadata.duration = Number(result.duration.seconds);
+					} else {
+						const data = await innertube.getBasicInfo(videoId);
+						metadata.title = escapeMarkdown(data.basic_info.title) || metadata.title;
+						metadata.artist = escapeMarkdown(data.basic_info.channel.name.replace(" - Topic", "")) || metadata.artist;
+						metadata.duration = Number(data.basic_info.duration);
 					}
-					const videoId = URL.parse(path).searchParams.get("v");
-					const data = await innertube.getBasicInfo(videoId);
 					hasValidData = true;
-					metadata.title = escapeMarkdown(data.basic_info.title) || metadata.title;
-					metadata.artist = escapeMarkdown(data.basic_info.channel.name.replace(" - Topic", "")) || metadata.artist;
-					metadata.duration = Number(data.basic_info.duration);
 					queue.addVideo(metadata, videoId);
 					interaction.editReply(`Added "${toString(metadata)}" to queue.`);
 				} catch (err) {
@@ -133,12 +131,9 @@ export default {
 			}
 			case "playlist": {
 				try {
-					await initYt();
-					if (!ytInitialized) throw new Error(); // need API to get playlist items
-
 					let path = interaction.options.getString("search") || "";
 					const parsedPath = await parsePlaylistURL(path);
-					let entries: (SongDetailed | VideoDetailed)[];
+					let entries: YTNodes.MusicResponsiveListItem[];
 					try {
 						entries = await getPlaylistContents(parsedPath);
 					} catch (err) {
@@ -147,30 +142,43 @@ export default {
 							return;
 						}
 						const firstEntry = (await getPlaylistResults(path))[0];
-						path = firstEntry.type === "ALBUM" ? firstEntry.albumId : firstEntry.playlistId;
+						path = firstEntry.id;
 						entries = await getPlaylistContents(path);
 					}
+					let unavailableCount = 0;
 					for (const entry of entries) {
-						queue.addVideo(
-							{
-								title: entry.name,
-								artist: entry.artist.name.replace(" - Topic", ""),
-								duration: entry.duration || 0,
-								format: null,
-								gain: undefined
-							},
-							entry.videoId
-						);
+						// Verify that video is still available
+						if (entry.id) {
+							queue.addVideo(
+								{
+									title: entry.title,
+									artist: printArtists(entry),
+									duration: entry.duration.seconds || 0,
+									format: null,
+									gain: undefined
+								},
+								entry.id
+							);
+						} else {
+							unavailableCount++;
+						}
 					}
-					const playlistInfo = await yt.getPlaylist(parsedPath);
+					try {
+						const playlistInfo = await innertube.getPlaylist(parsedPath);
+						metadata.title = playlistInfo.info.title;
+						metadata.artist = playlistInfo.info.author.name;
+					} catch {
+						// "Unviewable" playlists are just albums
+						const playlistInfo = await innertube.music.getAlbum(parsedPath);
+						metadata.title = playlistInfo.header.key("title").object()["text"];
+						metadata.artist = playlistInfo.header.key("strapline_text_one").object()["text"];
+					}
 					hasValidData = true;
-					metadata.title = playlistInfo.name;
-					metadata.artist = playlistInfo.artist.name;
-					if (playlistInfo.artist.artistId === null) {
-						interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
-					} else {
-						interaction.editReply(`Added ${entries.length} items from "${toString(metadata)}" to queue.`);
-					}
+					let unavailableNote = "";
+					if (unavailableCount > 0) unavailableNote = ` (${unavailableCount} item${unavailableCount > 1 ? "s" : ""} unavailable)`;
+					interaction.editReply(
+						`Added ${entries.length - unavailableCount} items from "${toString(metadata)}" to queue.${unavailableNote}`
+					);
 				} catch (err) {
 					console.error(err);
 				}
@@ -222,26 +230,25 @@ export default {
 	}
 };
 
-async function initYt() {
-	if (ytInitialized) return;
-	try {
-		await yt.initialize();
-		ytInitialized = true;
-	} catch {
-		console.error("Couldn't connect to YouTube Music API.");
-	}
-}
-
-async function getSearchResults(query: string): Promise<(SongDetailed | VideoDetailed)[]> {
-	const entries = await Promise.all([yt.searchSongs(query), yt.searchVideos(query)]);
+async function getSearchResults(query: string): Promise<YTNodes.MusicResponsiveListItem[]> {
+	const entries = await Promise.all([innertube.music.search(query, { type: "song" }), innertube.music.search(query, { type: "video" })]);
 	// Get the first 3 songs and the first 2 videos from the results
-	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
+	return [...entries[0].songs.contents.slice(0, 3), ...entries[1].videos.contents.slice(0, 2)];
 }
 
-async function getPlaylistResults(query: string): Promise<(AlbumDetailed | PlaylistDetailed)[]> {
-	const entries = await Promise.all([yt.searchAlbums(query), yt.searchPlaylists(query)]);
+function printArtists(item: YTNodes.MusicResponsiveListItem) {
+	const list = item.artists || item.authors;
+	if (!list) return item.author?.name || "Various Artists";
+	return list.map((el) => el.name.replace(" - Topic", "")).join(", ");
+}
+
+async function getPlaylistResults(query: string): Promise<YTNodes.MusicResponsiveListItem[]> {
+	const entries = await Promise.all([
+		innertube.music.search(query, { type: "album" }),
+		innertube.music.search(query, { type: "playlist" })
+	]);
 	// Get the first 3 albums and the first 2 playlists from the results
-	return [...entries[0].slice(0, 3), ...entries[1].slice(0, 2)];
+	return [...entries[0].albums.contents.slice(0, 3), ...entries[1].playlists.contents.slice(0, 2)];
 }
 
 async function parsePlaylistURL(url: string) {
@@ -250,18 +257,19 @@ async function parsePlaylistURL(url: string) {
 	return urlObj.searchParams.get("list") || "";
 }
 
-async function getPlaylistContents(path: string): Promise<SongDetailed[] | VideoDetailed[]> {
+async function getPlaylistContents(path: string): Promise<YTNodes.MusicResponsiveListItem[]> {
 	if (path.length === 17) {
 		// Album
-		return (await yt.getAlbum(path)).songs;
-	} else if (path.length === 34) {
-		// Normal playlist
-		return await yt.getPlaylistVideos(path);
+		return (await innertube.music.getAlbum(path)).contents;
 	} else if (path.length === 41) {
 		// Album playlist (unfortuately the API doesn't seem to support this)
 		throw new Error(
 			"Due to limitations imposed by YouTube, you can't add an official album by URL. Try one of the following:\n- Search for your album instead of pasting a URL\n- Find a community-generated version of the playlist\n- Create a public or unlisted playlist and add the album's contents",
 			{ cause: "albumPlaylist" }
 		);
-	} else return [];
+	} else {
+		// Normal playlist
+		const contents = (await innertube.music.getPlaylist(path)).contents;
+		return contents.filter((el) => el.is(YTNodes.MusicResponsiveListItem)); // TODO: Use continuation to load more than 100
+	}
 }

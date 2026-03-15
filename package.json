@@ -25,8 +25,7 @@
 		"music-metadata": "^11.9.0",
 		"sodium": "^3.0.2",
 		"typescript": "^5.9.3",
-		"youtubei.js": "^16.0.1",
-		"ytmusic-api": "^5.3.0"
+		"youtubei.js": "^16.0.1"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.24.0",
