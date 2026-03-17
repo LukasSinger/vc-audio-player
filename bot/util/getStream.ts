@@ -79,7 +79,6 @@ async function makePlayerRequest(
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const extraArgs: Record<string, any> = {
 		playbackContext: {
-			adPlaybackContext: { pyv: true },
 			contentPlaybackContext: {
 				vis: 0,
 				splay: false,
