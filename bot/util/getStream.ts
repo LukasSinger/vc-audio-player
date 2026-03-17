@@ -46,20 +46,9 @@ interface StreamResults {
 	videoTitle: string;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 Platform.shim.eval = async (data: Types.BuildScriptResult, env: Record<string, Types.VMPrimative>) => {
-	const properties = [];
-
-	if (env.n) {
-		properties.push(`n: exportedVars.nFunction("${env.n}")`);
-	}
-
-	if (env.sig) {
-		properties.push(`sig: exportedVars.sigFunction("${env.sig}")`);
-	}
-
-	const code = `${data.output}\nreturn { ${properties.join(", ")} }`;
-
-	return new Function(code)();
+	return new Function(data.output)();
 };
 
 export async function getStream(videoId: string) {
