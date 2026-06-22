@@ -1,5 +1,5 @@
 {
-	"name": "chicken-jockie",
+	"name": "vc-audio-player",
 	"version": "0.1.0",
 	"main": "build/main.js",
 	"type": "module",
@@ -11,18 +11,18 @@
 	},
 	"dependencies": {
 		"@discordjs/opus": "^0.10.0",
-		"@discordjs/voice": "^0.19.1",
-		"@snazzah/davey": "^0.1.10",
+		"@discordjs/voice": "^0.19.2",
+		"@snazzah/davey": "^0.1.12",
 		"bgutils-js": "^3.2.0",
-		"canvas": "^3.2.1",
+		"canvas": "^3.2.3",
 		"config": "^3.3.12",
-		"discord.js": "^14.25.1",
+		"discord.js": "^14.26.4",
 		"dotenv": "^16.6.1",
 		"ffmpeg-static": "^5.3.0",
 		"googlevideo": "^4.0.4",
 		"jsdom": "^26.1.0",
-		"libsodium-wrappers": "^0.8.2",
-		"music-metadata": "^11.12.3",
+		"libsodium-wrappers": "^0.8.4",
+		"music-metadata": "^11.13.0",
 		"sodium": "^3.0.2",
 		"typescript": "^5.9.3",
 		"youtubei.js": "^17.0.1"
@@ -31,10 +31,10 @@
 		"@eslint/js": "^9.24.0",
 		"@types/config": "^3.3.5",
 		"@types/jsdom": "^21.1.7",
-		"@types/node": "^25.5.0",
+		"@types/node": "^25.9.4",
 		"eslint": "^9.39.4",
-		"globals": "^17.4.0",
-		"typescript-eslint": "^8.57.1"
+		"globals": "^17.6.0",
+		"typescript-eslint": "^8.61.1"
 	},
 	"engines": {
 		"node": "^22.17.1"
