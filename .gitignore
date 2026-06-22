@@ -1,3 +1,7 @@
+# Config files
+config/default.js
+config/test.js
+
 # Logs
 logs
 *.log

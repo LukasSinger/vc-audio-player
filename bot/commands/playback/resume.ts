@@ -1,4 +1,5 @@
 import { type ChatInputCommandInteraction, MessageFlags, SlashCommandBuilder } from "discord.js";
+import * as config from "config";
 import { getVoiceConnection } from "@discordjs/voice";
 import * as status from "../../util/customStatus.ts";
 import { player } from "../../util/audioPlayer.ts";
@@ -16,7 +17,7 @@ export default {
 		}
 		await interaction.reply({
 			content: replyContent,
-			flags: MessageFlags.Ephemeral
+			flags: config.default.get("areRepliesEphemeral") ? MessageFlags.Ephemeral : undefined
 		});
 	}
 };

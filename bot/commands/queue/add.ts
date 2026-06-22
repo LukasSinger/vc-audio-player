@@ -7,6 +7,7 @@ import {
 } from "discord.js";
 import { escapeMarkdown } from "@discordjs/formatters";
 import { Innertube, UniversalCache, YTNodes } from "youtubei.js";
+import * as config from "config";
 import * as queue from "../../util/audioQueue.ts";
 import * as customStatus from "../../util/customStatus.ts";
 import { joinVoice } from "../../util/joinVoice.ts";
@@ -93,7 +94,7 @@ export default {
 	},
 	async execute(interaction: ChatInputCommandInteraction) {
 		// This relies on network requests, so give as much time as needed
-		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+		await interaction.deferReply({ flags: config.default.get("areRepliesEphemeral") ? MessageFlags.Ephemeral : undefined });
 		const metadata: Item = {
 			title: "",
 			artist: "",
