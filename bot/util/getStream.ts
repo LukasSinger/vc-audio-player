@@ -12,17 +12,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 /* The majority of the following code is adapted from the examples below, for which the above license applies:
 - https://github.com/LuanRT/googlevideo/tree/f2b87517c5a7835a60a1d976b2b4b8eab397ea14/examples/downloader/utils
-- https://github.com/LuanRT/BgUtils/blob/54c511b2bd4e3e3707f30d2907f33167e1b61b35/examples/node/innertube-challenge-fetcher-example.ts
+- https://github.com/LuanRT/BgUtils/blob/3fa040236c40311dce7e7dce708e708c98fb7447/examples/index-innertube.ts
 */
 
 import { Readable } from "stream";
 import Innertube, { Constants, Platform, UniversalCache, YTNodes } from "youtubei.js";
-import type { IPlayerResponse, Misc, Types } from "youtubei.js";
+import type { IPlayerResponse, IRawResponse, Misc, Types } from "youtubei.js";
 import type { ReloadPlaybackContext } from "googlevideo/protos";
 import { SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
 import { EnabledTrackTypes } from "googlevideo/utils";
 
-import { BG, buildURL, GOOG_API_KEY, USER_AGENT, type WebPoSignalOutput } from "bgutils-js";
+import { BotGuardClient } from "bgutils-js/botguard";
+import { type WebPoSignalOutput } from "bgutils-js/shared-types";
+import { buildURL, GOOG_API_KEY, parseLooseJSON, USER_AGENT } from "bgutils-js/utils";
+import { WebPoMinter } from "bgutils-js/webpo";
 import { JSDOM } from "jsdom";
 
 interface SabrFormat {
@@ -60,10 +63,7 @@ interface StreamResults {
 	videoTitle: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-Platform.shim.eval = async (data: Types.BuildScriptResult, env: Record<string, Types.VMPrimative>) => {
-	return new Function(data.output)();
-};
+Platform.shim.eval = async (data: Types.BuildScriptResult) => new Function(data.output)();
 
 export async function getStream(videoId: string) {
 	try {
@@ -208,9 +208,6 @@ function buildSabrFormat(formatStream: Misc.Format): SabrFormat {
 }
 
 async function generateWebPoToken(videoId: string) {
-	const innertube = await Innertube.create({ user_agent: USER_AGENT, enable_session_cache: false });
-	const visitorData = innertube.session.context.client.visitorData || "";
-
 	// BotGuard Initialization
 	const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>', {
 		url: "https://www.youtube.com/",
@@ -218,22 +215,47 @@ async function generateWebPoToken(videoId: string) {
 		userAgent: USER_AGENT
 	});
 
+	const pageResponse = await fetch("https://www.youtube.com", {
+		headers: {
+			accept: "*/*",
+			"accept-language": "en-US,en;q=0.7",
+			"user-agent": USER_AGENT
+		}
+	});
+
+	const pageHtml = await pageResponse.text();
+
+	const ytConfig = pageHtml.match(/ytcfg\.set\(({.+?})\);/s)?.[1];
+	if (!ytConfig) {
+		throw new Error("Could not find ytcfg in page HTML");
+	}
+
+	dom.window.yt = { config_: JSON.parse(ytConfig) /* Needed because of EVENT_ID */ };
+
 	Object.assign(globalThis, {
+		yt: dom.window.yt,
 		window: dom.window,
 		document: dom.window.document,
 		location: dom.window.location,
 		origin: dom.window.origin
 	});
 
-	if (!Reflect.has(globalThis, "navigator")) {
+	if (!("navigator" in globalThis)) {
 		Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator });
 	}
 
-	const challengeResponse = await innertube.getAttestationChallenge("ENGAGEMENT_TYPE_UNBOUND");
+	const initialAttestationData = pageHtml.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
 
-	if (!challengeResponse.bg_challenge) throw new Error("Could not get challenge");
+	if (!initialAttestationData) {
+		throw new Error("Could not find challenge in page HTML");
+	}
 
-	const interpreterUrl = challengeResponse.bg_challenge.interpreter_url.private_do_not_access_or_else_trusted_resource_url_wrapped_value;
+	const initialAttestationDataJson = parseLooseJSON(initialAttestationData[1]);
+	const challengeResponse = initialAttestationDataJson.R as IRawResponse;
+
+	if (!challengeResponse.bgChallenge) throw new Error("Could not get challenge");
+
+	const interpreterUrl = challengeResponse.bgChallenge.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue;
 	const bgScriptResponse = await fetch(`https:${interpreterUrl}`);
 	const interpreterJavascript = await bgScriptResponse.text();
 
@@ -241,10 +263,10 @@ async function generateWebPoToken(videoId: string) {
 		new Function(interpreterJavascript)();
 	} else throw new Error("Could not load VM");
 
-	const botguard = await BG.BotGuardClient.create({
-		program: challengeResponse.bg_challenge.program,
-		globalName: challengeResponse.bg_challenge.global_name,
-		globalObj: globalThis
+	const botguard = await BotGuardClient.create({
+		program: challengeResponse.bgChallenge.program,
+		globalName: challengeResponse.bgChallenge.globalName,
+		globalObject: globalThis
 	});
 
 	// WebPO Token Generation
@@ -262,14 +284,11 @@ async function generateWebPoToken(videoId: string) {
 		},
 		body: JSON.stringify([requestKey, botguardResponse])
 	});
+	const integrityTokenJson = (await integrityTokenResponse.json()) as [string, number, number, string];
+	const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = integrityTokenJson;
+	const integrityTokenData = { integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken };
+	const webPoMinter = await WebPoMinter.create(integrityTokenData, webPoSignalOutput);
 
-	const response = (await integrityTokenResponse.json()) as unknown[];
-
-	if (typeof response[0] !== "string") throw new Error("Could not get integrity token");
-
-	const integrityTokenBasedMinter = await BG.WebPoMinter.create({ integrityToken: response[0] }, webPoSignalOutput);
-	const contentPoToken = await integrityTokenBasedMinter.mintAsWebsafeString(videoId);
-	await integrityTokenBasedMinter.mintAsWebsafeString(visitorData);
-
+	const contentPoToken = await webPoMinter.mintAsWebsafeString(videoId);
 	return contentPoToken;
 }

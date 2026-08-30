@@ -13,7 +13,7 @@
 		"@discordjs/opus": "^0.10.0",
 		"@discordjs/voice": "^0.19.2",
 		"@snazzah/davey": "^0.1.12",
-		"bgutils-js": "^3.2.0",
+		"bgutils-js": "^4.0.3",
 		"canvas": "^3.2.3",
 		"config": "^3.3.12",
 		"discord.js": "^14.27.0",
