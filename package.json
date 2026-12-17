@@ -10,33 +10,41 @@
 		"deploy-test": "export NODE_ENV=test && npx tsc && node build/deployCommands.js"
 	},
 	"dependencies": {
-		"@discordjs/opus": "^0.10.0",
+		"@discordjs/opus": "^0.11.0",
 		"@discordjs/voice": "^0.19.2",
-		"@snazzah/davey": "^0.1.12",
+		"@snazzah/davey": "^0.2.1",
 		"bgutils-js": "^4.0.3",
-		"canvas": "^3.2.3",
-		"config": "^3.3.12",
-		"discord.js": "^14.27.0",
-		"dotenv": "^16.6.1",
+		"canvas": "^3.2.5",
+		"config": "^5.0.1",
+		"discord.js": "^14.28.1",
+		"dotenv": "^18.0.10",
 		"ffmpeg-static": "^5.3.0",
-		"googlevideo": "^4.0.4",
+		"googlevideo": "^5.2.0",
 		"jsdom": "^26.1.0",
 		"libsodium-wrappers": "^0.8.4",
-		"music-metadata": "^11.13.0",
+		"music-metadata": "^13.6.1",
 		"sodium": "^3.0.2",
-		"typescript": "^5.9.3",
-		"youtubei.js": "^17.0.1"
+		"typescript": "npm:@typescript/typescript6@^6.0.2",
+		"youtubei.js": "^18.3.0"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.24.0",
 		"@types/config": "^3.3.5",
 		"@types/jsdom": "^21.1.7",
-		"@types/node": "^25.9.4",
-		"eslint": "^9.39.4",
-		"globals": "^17.6.0",
-		"typescript-eslint": "^8.61.1"
+		"@types/node": "^26.6.12",
+		"@typescript/native": "npm:typescript@^7.0.2",
+		"eslint": "^9.39.5",
+		"globals": "^17.15.0",
+		"typescript": "npm:@typescript/typescript6@^6.0.2",
+		"typescript-eslint": "^8.76.0"
+	},
+	"allowScripts": {
+		"@discordjs/opus@0.11.0": true,
+		"canvas@3.2.5": true,
+		"ffmpeg-static@5.3.0": true,
+		"sodium@3.0.2": true
 	},
 	"engines": {
-		"node": "^22.17.1"
+		"node": "^26.15.1"
 	}
 }

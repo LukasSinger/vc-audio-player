@@ -3,10 +3,13 @@
 		"module": "nodenext",
 		"moduleDetection": "force",
 		"moduleResolution": "nodenext",
+		"types": ["node", "config", "jsdom"],
+		"rootDir": "./bot",
 		"outDir": "build",
 		"resolveJsonModule": true,
 		"rewriteRelativeImportExtensions": true,
         "skipLibCheck": true,
+		"strict": false
 	},
 	"include": ["bot"],
 	"exclude": []

@@ -11,7 +11,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 */
 
 /* The majority of the following code is adapted from the examples below, for which the above license applies:
-- https://github.com/LuanRT/googlevideo/tree/f2b87517c5a7835a60a1d976b2b4b8eab397ea14/examples/downloader/utils
+- https://github.com/LuanRT/googlevideo/tree/f2b87517c5a7835a60a1d976b2b4b8eab397ea14/examples/downloader
 - https://github.com/LuanRT/BgUtils/blob/3fa040236c40311dce7e7dce708e708c98fb7447/examples/index-innertube.ts
 */
 
@@ -19,58 +19,45 @@ import { Readable } from "stream";
 import Innertube, { Constants, Platform, UniversalCache, YTNodes } from "youtubei.js";
 import type { IPlayerResponse, IRawResponse, Misc, Types } from "youtubei.js";
 import type { ReloadPlaybackContext } from "googlevideo/protos";
-import { SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
-import { EnabledTrackTypes } from "googlevideo/utils";
+import { PlayabilityStatus, SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
+import type { SabrFormat } from "googlevideo/shared-types";
+import { buildSabrFormat, EnabledTrackTypes } from "googlevideo/utils";
 
 import { BotGuardClient } from "bgutils-js/botguard";
 import { type WebPoSignalOutput } from "bgutils-js/shared-types";
-import { buildURL, GOOG_API_KEY, parseLooseJSON, USER_AGENT } from "bgutils-js/utils";
+import { buildURL, getHeaders, parseLooseJSON, USER_AGENT } from "bgutils-js/utils";
 import { WebPoMinter } from "bgutils-js/webpo";
 import { JSDOM } from "jsdom";
 
-interface SabrFormat {
-	itag: number;
-	lastModified: string;
-	xtags?: string;
-	width?: number;
-	height?: number;
-	contentLength?: number;
-	audioTrackId?: string;
-	mimeType?: string;
-	isDrc?: boolean;
-	quality?: string;
-	qualityLabel?: string;
-	averageBitrate?: number;
-	bitrate: number;
-	audioQuality?: string;
+interface ExtraSabrFormat extends SabrFormat {
 	loudnessDb?: number;
-	approxDurationMs: number;
-	language?: string | null;
-	isDubbed?: boolean;
-	isAutoDubbed?: boolean;
-	isDescriptive?: boolean;
-	isSecondary?: boolean;
-	isOriginal?: boolean;
 }
 
 interface StreamResults {
 	videoStream: ReadableStream;
 	audioStream: ReadableStream;
 	selectedFormats: {
-		videoFormat: SabrFormat;
+		videoFormat?: SabrFormat;
 		audioFormat: SabrFormat;
 	};
-	videoTitle: string;
+	sabrStreamInstance: SabrStream;
 }
 
 Platform.shim.eval = async (data: Types.BuildScriptResult) => new Function(data.output)();
 
 export async function getStream(videoId: string) {
 	try {
-		const { streamResults } = await createSabrStream(videoId, {
-			enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY
+		const innertube = await Innertube.create({ cache: new UniversalCache(false) });
+		const playerResponse = await makePlayerRequest(innertube, videoId);
+		const { streamResults } = await createSabrStream(playerResponse, innertube, {
+			audioPreferences: {
+				dynamicRangeCompression: false,
+				voiceBoost: false
+			},
+			enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY,
+			isPostLiveDvr: !!playerResponse.video_details?.is_post_live_dvr
 		});
-		const loudnessDb = streamResults.selectedFormats.audioFormat.loudnessDb;
+		const loudnessDb = (streamResults.selectedFormats.audioFormat as ExtraSabrFormat).loudnessDb;
 		let gain: number;
 		if (loudnessDb) gain = -loudnessDb - 4;
 		return { stream: Readable.fromWeb(streamResults.audioStream), gain: gain };
@@ -101,7 +88,8 @@ async function makePlayerRequest(
 			}
 		},
 		contentCheckOk: true,
-		racyCheckOk: true
+		racyCheckOk: true,
+		client: "WEB"
 	};
 
 	if (reloadPlaybackContext) {
@@ -115,20 +103,14 @@ async function makePlayerRequest(
  * Initializes Innertube client and sets up SABR streaming for a YouTube video.
  */
 export async function createSabrStream(
-	videoId: string,
+	playerResponse: IPlayerResponse,
+	innertube: Innertube,
 	options: SabrPlaybackOptions
 ): Promise<{
 	innertube: Innertube;
 	streamResults: StreamResults;
 }> {
-	const innertube = await Innertube.create({ cache: new UniversalCache(false) });
-	const poToken = await generateWebPoToken(videoId);
-
-	// Get video metadata.
-	const playerResponse = await makePlayerRequest(innertube, videoId);
-	const videoTitle = playerResponse.video_details?.title || "Unknown Video";
-
-	// Now get the streaming information.
+	const videoId = playerResponse.video_details?.id;
 	const serverAbrStreamingUrl = await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
 	const videoPlaybackUstreamerConfig =
 		playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
@@ -136,32 +118,71 @@ export async function createSabrStream(
 	if (!videoPlaybackUstreamerConfig) throw new Error("ustreamerConfig not found");
 	if (!serverAbrStreamingUrl) throw new Error("serverAbrStreamingUrl not found");
 
-	const sabrFormats = playerResponse.streaming_data?.adaptive_formats.map(buildSabrFormat) || [];
+	const sabrFormats = playerResponse.streaming_data?.adaptive_formats.map(buildExtraSabrFormat) || [];
+	const heartbeatParams = playerResponse.heartbeat_params;
+	const webpoMinter = await getWebPoMinter();
 
 	const serverAbrStream = new SabrStream({
+		videoId: videoId,
 		formats: sabrFormats,
 		serverAbrStreamingUrl,
 		videoPlaybackUstreamerConfig,
-		poToken: poToken,
+		heartbeatParams: {
+			heartbeatToken: heartbeatParams?.heartbeat_token,
+			heartbeatServerData: heartbeatParams?.heartbeat_server_data,
+			intervalMilliseconds: heartbeatParams?.interval_milliseconds
+		},
 		clientInfo: {
 			clientName: parseInt(
 				Constants.CLIENT_NAME_IDS[innertube.session.context.client.clientName as keyof typeof Constants.CLIENT_NAME_IDS]
 			),
 			clientVersion: innertube.session.context.client.clientVersion
-		}
-	});
+		},
+		callbacks: {
+			onMintPoToken: () => webpoMinter.mint(videoId),
+			onReloadPlayerResponse: async (playbackContext) => {
+				const playerResponse = await makePlayerRequest(innertube, videoId, playbackContext);
+				const serverAbrStreamingUrl = await innertube.session.player?.decipher(
+					playerResponse.streaming_data?.server_abr_streaming_url
+				);
+				const videoPlaybackUstreamerConfig =
+					playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
 
-	// Handle player response reload events (e.g, when IP changes, or formats expire).
-	serverAbrStream.on("reloadPlayerResponse", async (reloadPlaybackContext) => {
-		const playerResponse = await makePlayerRequest(innertube, videoId, reloadPlaybackContext);
+				if (!serverAbrStreamingUrl || !videoPlaybackUstreamerConfig) {
+					throw new Error("Missing serverAbrStreamingUrl or videoPlaybackUstreamerConfig in reloaded player response");
+				}
 
-		const serverAbrStreamingUrl = await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
-		const videoPlaybackUstreamerConfig =
-			playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
+				return {
+					videoPlaybackUstreamerConfig,
+					serverAbrStreamingUrl
+				};
+			},
+			onCheckHeartbeat: async (innertubeRequestBody) => {
+				const heartbeatResponse = await innertube.actions.execute("/player/heartbeat", {
+					...innertubeRequestBody,
+					parse: true
+				});
 
-		if (serverAbrStreamingUrl && videoPlaybackUstreamerConfig) {
-			serverAbrStream.setStreamingURL(serverAbrStreamingUrl);
-			serverAbrStream.setUstreamerConfig(videoPlaybackUstreamerConfig);
+				if (!heartbeatResponse.playability_status || !heartbeatResponse.playability_status_memo) {
+					throw new Error("Invalid heartbeat response: missing playability_status");
+				}
+
+				const status = heartbeatResponse.playability_status.status as PlayabilityStatus;
+				const pollDelayMs = heartbeatResponse.poll_delay_ms;
+				const liveStreamability = heartbeatResponse.playability_status_memo?.getType(YTNodes.LiveStreamability).first();
+				const displayEndscreen = !!liveStreamability.display_endscreen;
+				const offlineSlate = liveStreamability.offline_slate;
+				const broadcastId = liveStreamability.broadcast_id;
+
+				return {
+					status,
+					displayEndscreen,
+					offlineSlatePresent: !!offlineSlate,
+					offlineSlateButtonsPresent: !!offlineSlate?.action_buttons.length,
+					broadcastId,
+					pollDelayMs
+				};
+			}
 		}
 	});
 
@@ -170,44 +191,21 @@ export async function createSabrStream(
 	return {
 		innertube,
 		streamResults: {
-			videoStream,
 			audioStream,
+			videoStream,
 			selectedFormats,
-			videoTitle
+			sabrStreamInstance: serverAbrStream
 		}
 	};
 }
 
-function buildSabrFormat(formatStream: Misc.Format): SabrFormat {
-	return {
-		itag: formatStream.itag,
-		lastModified: formatStream.last_modified_ms || String(formatStream.last_modified) || "0",
-		xtags: formatStream.xtags,
-		width: formatStream.width,
-		height: formatStream.height,
-		mimeType: formatStream.mime_type,
-		audioQuality: formatStream.audio_quality,
-		bitrate: formatStream.bitrate,
-		averageBitrate: formatStream.average_bitrate,
-		quality: formatStream.quality,
-		qualityLabel: formatStream.quality_label,
-		audioTrackId: formatStream.audio_track?.id,
-		approxDurationMs: formatStream.approx_duration_ms,
-		contentLength: formatStream.content_length,
-		loudnessDb: formatStream.loudness_db,
-
-		// YouTube.js-specific properties.
-		isDrc: formatStream.is_drc,
-		isAutoDubbed: formatStream.is_auto_dubbed,
-		isDescriptive: formatStream.is_descriptive,
-		isDubbed: formatStream.is_dubbed,
-		language: formatStream.language,
-		isOriginal: formatStream.is_original,
-		isSecondary: formatStream.is_secondary
-	};
+function buildExtraSabrFormat(formatStream: Misc.Format): ExtraSabrFormat {
+	const result = buildSabrFormat(formatStream) as ExtraSabrFormat;
+	result.loudnessDb = formatStream.loudness_db;
+	return result;
 }
 
-async function generateWebPoToken(videoId: string) {
+async function getWebPoMinter() {
 	// BotGuard Initialization
 	const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>', {
 		url: "https://www.youtube.com/",
@@ -231,6 +229,39 @@ async function generateWebPoToken(videoId: string) {
 	}
 
 	dom.window.yt = { config_: JSON.parse(ytConfig) /* Needed because of EVENT_ID */ };
+
+	// stub to prevent botguard from throwing.
+	// @TODO: proper solution if ever needed
+	dom.window.HTMLCanvasElement.prototype.getContext = function (contextId: string) {
+		if (contextId !== "2d") return null;
+		return {
+			fillRect: () => {},
+			clearRect: () => {},
+			getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+			putImageData: () => {},
+			createImageData: () => [],
+			setTransform: () => {},
+			drawImage: () => {},
+			save: () => {},
+			fillText: () => {},
+			restore: () => {},
+			beginPath: () => {},
+			moveTo: () => {},
+			lineTo: () => {},
+			closePath: () => {},
+			stroke: () => {},
+			translate: () => {},
+			scale: () => {},
+			rotate: () => {},
+			arc: () => {},
+			fill: () => {},
+			measureText: () => ({ width: 0 }),
+			transform: () => {},
+			rect: () => {},
+			clip: () => {}
+		};
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	} as any;
 
 	Object.assign(globalThis, {
 		yt: dom.window.yt,
@@ -276,19 +307,11 @@ async function generateWebPoToken(videoId: string) {
 
 	const integrityTokenResponse = await fetch(buildURL("GenerateIT", true), {
 		method: "POST",
-		headers: {
-			"content-type": "application/json+protobuf",
-			"x-goog-api-key": GOOG_API_KEY,
-			"x-user-agent": "grpc-web-javascript/0.1",
-			"user-agent": USER_AGENT
-		},
+		headers: getHeaders(),
 		body: JSON.stringify([requestKey, botguardResponse])
 	});
 	const integrityTokenJson = (await integrityTokenResponse.json()) as [string, number, number, string];
 	const [integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken] = integrityTokenJson;
 	const integrityTokenData = { integrityToken, estimatedTtlSecs, mintRefreshThreshold, websafeFallbackToken };
-	const webPoMinter = await WebPoMinter.create(integrityTokenData, webPoSignalOutput);
-
-	const contentPoToken = await webPoMinter.mintAsWebsafeString(videoId);
-	return contentPoToken;
+	return await WebPoMinter.create(integrityTokenData, webPoSignalOutput);
 }

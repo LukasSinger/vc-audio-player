@@ -4,7 +4,7 @@ import * as config from "config";
 import dotenv from "dotenv";
 import { forEachCommand } from "./util/forEachCommand.ts";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 if (!process.env.TOKEN) {
 	console.error("[ERROR] Could not find a value for TOKEN in a .env file.");

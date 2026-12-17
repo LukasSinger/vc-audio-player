@@ -4,7 +4,7 @@ import { Client, GatewayIntentBits } from "discord.js";
 import * as dotenv from "dotenv";
 import { initCommands } from "./commands/commands.ts";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const client = new Client({
 	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]

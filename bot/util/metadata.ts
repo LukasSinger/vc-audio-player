@@ -29,7 +29,7 @@ export async function getFileMetadata(file: Attachment) {
 			{ skipCovers: true, skipPostHeaders: true }
 		);
 		// Assume any ReplayGain tags found are "good enough"
-		return { title: metadata.common.title, artist: metadata.common.artist, gain: metadata.common.replaygain_track_gain?.dB };
+		return { title: metadata.common.title, artist: metadata.common.artist, gain: metadata.common.replayGainTrackGain?.dB };
 	} catch (error) {
 		console.error(`There was an error parsing the metadata of "${file.name}": ${error}`);
 		return undefined;
