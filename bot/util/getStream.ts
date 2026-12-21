@@ -17,10 +17,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 import { Readable } from "stream";
 import Innertube, { Constants, Platform, UniversalCache, YTNodes } from "youtubei.js";
-import type { IPlayerResponse, IRawResponse, Misc, Types } from "youtubei.js";
+import type { IPlayerResponse, IRawResponse, Types } from "youtubei.js";
 import type { ReloadPlaybackContext } from "googlevideo/protos";
 import { PlayabilityStatus, SabrStream, type SabrPlaybackOptions } from "googlevideo/sabr-stream";
-import type { SabrFormat } from "googlevideo/shared-types";
 import { buildSabrFormat, EnabledTrackTypes } from "googlevideo/utils";
 
 import { BotGuardClient } from "bgutils-js/botguard";
@@ -29,25 +28,16 @@ import { buildURL, getHeaders, parseLooseJSON, USER_AGENT } from "bgutils-js/uti
 import { WebPoMinter } from "bgutils-js/webpo";
 import { JSDOM } from "jsdom";
 
-interface ExtraSabrFormat extends SabrFormat {
-	loudnessDb?: number;
-}
-
 interface StreamResults {
-	videoStream: ReadableStream;
 	audioStream: ReadableStream;
-	selectedFormats: {
-		videoFormat?: SabrFormat;
-		audioFormat: SabrFormat;
-	};
-	sabrStreamInstance: SabrStream;
+	loudnessDb: number;
 }
 
 Platform.shim.eval = async (data: Types.BuildScriptResult) => new Function(data.output)();
 
 export async function getStream(videoId: string) {
 	try {
-		const innertube = await Innertube.create({ cache: new UniversalCache(false) });
+		const innertube = await Innertube.create({ cache: new UniversalCache(true) });
 		const playerResponse = await makePlayerRequest(innertube, videoId);
 		const { streamResults } = await createSabrStream(playerResponse, innertube, {
 			audioPreferences: {
@@ -57,9 +47,8 @@ export async function getStream(videoId: string) {
 			enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY,
 			isPostLiveDvr: !!playerResponse.video_details?.is_post_live_dvr
 		});
-		const loudnessDb = (streamResults.selectedFormats.audioFormat as ExtraSabrFormat).loudnessDb;
 		let gain: number;
-		if (loudnessDb) gain = -loudnessDb - 4;
+		if (streamResults.loudnessDb) gain = -streamResults.loudnessDb - 4; // normalizes most audio to -7 dB
 		return { stream: Readable.fromWeb(streamResults.audioStream), gain: gain };
 	} catch (error) {
 		console.error("A YouTube.js error occurred.");
@@ -83,7 +72,6 @@ async function makePlayerRequest(
 			contentPlaybackContext: {
 				vis: 0,
 				splay: false,
-				lactMilliseconds: "-1",
 				signatureTimestamp: innertube.session.player?.signature_timestamp
 			}
 		},
@@ -111,16 +99,18 @@ export async function createSabrStream(
 	streamResults: StreamResults;
 }> {
 	const videoId = playerResponse.video_details?.id;
-	const serverAbrStreamingUrl = await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url);
+	const webpoMinter = await getWebPoMinter();
+	const poTokenParam = `&pot=${await webpoMinter.mintAsWebsafeString(videoId)}`;
+	const serverAbrStreamingUrl =
+		(await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url)) + poTokenParam;
 	const videoPlaybackUstreamerConfig =
 		playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
 
 	if (!videoPlaybackUstreamerConfig) throw new Error("ustreamerConfig not found");
 	if (!serverAbrStreamingUrl) throw new Error("serverAbrStreamingUrl not found");
 
-	const sabrFormats = playerResponse.streaming_data?.adaptive_formats.map(buildExtraSabrFormat) || [];
+	const sabrFormats = playerResponse.streaming_data?.adaptive_formats.map(buildSabrFormat) || [];
 	const heartbeatParams = playerResponse.heartbeat_params;
-	const webpoMinter = await getWebPoMinter();
 
 	const serverAbrStream = new SabrStream({
 		videoId: videoId,
@@ -142,9 +132,8 @@ export async function createSabrStream(
 			onMintPoToken: () => webpoMinter.mint(videoId),
 			onReloadPlayerResponse: async (playbackContext) => {
 				const playerResponse = await makePlayerRequest(innertube, videoId, playbackContext);
-				const serverAbrStreamingUrl = await innertube.session.player?.decipher(
-					playerResponse.streaming_data?.server_abr_streaming_url
-				);
+				const serverAbrStreamingUrl =
+					(await innertube.session.player?.decipher(playerResponse.streaming_data?.server_abr_streaming_url)) + poTokenParam;
 				const videoPlaybackUstreamerConfig =
 					playerResponse.player_config?.media_common_config.media_ustreamer_request_config?.video_playback_ustreamer_config;
 
@@ -186,23 +175,20 @@ export async function createSabrStream(
 		}
 	});
 
-	const { videoStream, audioStream, selectedFormats } = await serverAbrStream.start(options);
+	const { audioStream, selectedFormats } = serverAbrStream.start(options);
+
+	// Get loudnessDb by comparing to initial format data (not passed through SABR due to YouTube limitation)
+	const fullFormats = playerResponse.streaming_data?.adaptive_formats;
+	const fullSelectedFormat = fullFormats.find((fmt) => fmt.itag === selectedFormats.audioFormat.itag);
+	const loudnessDb = fullSelectedFormat.loudness_db;
 
 	return {
 		innertube,
 		streamResults: {
 			audioStream,
-			videoStream,
-			selectedFormats,
-			sabrStreamInstance: serverAbrStream
+			loudnessDb
 		}
 	};
-}
-
-function buildExtraSabrFormat(formatStream: Misc.Format): ExtraSabrFormat {
-	const result = buildSabrFormat(formatStream) as ExtraSabrFormat;
-	result.loudnessDb = formatStream.loudness_db;
-	return result;
 }
 
 async function getWebPoMinter() {
