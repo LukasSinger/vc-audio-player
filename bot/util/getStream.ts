@@ -77,7 +77,7 @@ async function makePlayerRequest(
 		},
 		contentCheckOk: true,
 		racyCheckOk: true,
-		client: "WEB"
+		client: "VISIONOS"
 	};
 
 	if (reloadPlaybackContext) {
